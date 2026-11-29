@@ -55,6 +55,8 @@ class RunPlan:
     export_dir: Optional[str] = None
     record_path: Optional[str] = None
     telemetry_port: int = 0      # 0 = notch-HUD telemetry off
+    telemetry_host: str = "127.0.0.1"
+    telemetry_token: Optional[str] = None
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -79,6 +81,8 @@ def build_parser() -> argparse.ArgumentParser:
                    help="directory of images, natural filename order (needs OpenCV)")
     g.add_argument("--camera", action="store_true",
                    help="live OAK-D RGB (implied by --provider oak)")
+    g.add_argument("--webcam", metavar="INDEX_OR_URL", default=None,
+                   help="live USB webcam index (e.g. 0) or IP camera stream URL (needs OpenCV)")
     p.add_argument("--list-scenarios", action="store_true",
                    help="list built-in scenarios and exit")
     p.add_argument("--loop", action="store_true",
@@ -113,6 +117,11 @@ def build_parser() -> argparse.ArgumentParser:
                    help="serve the live notch HUD (frontend/) on "
                         "http://127.0.0.1:PORT; 0 = off "
                         "(works with all input sources)")
+    o.add_argument("--telemetry-host", default="127.0.0.1", metavar="HOST",
+                   help="host to bind the telemetry bridge to (default: 127.0.0.1)")
+    o.add_argument("--telemetry-token", default=None, metavar="TOKEN",
+                   help="bearer token required for telemetry stream and controls "
+                        "(or set SINA_BRIDGE_TOKEN env var)")
     o.add_argument("--no-audio", action="store_true",
                    help="log-only announcements (no speech engine needed)")
     o.add_argument("--quiet", action="store_true", help="suppress banner and reports")
@@ -128,10 +137,25 @@ def plan_run(args: argparse.Namespace) -> RunPlan:
         raise CliError("--max-frames must be a positive integer")
     if args.telemetry_port and not 0 < args.telemetry_port <= 65535:
         raise CliError("--telemetry-port must be between 1 and 65535 (0 = off)")
+    telemetry_host = getattr(args, "telemetry_host", "127.0.0.1")
+    telemetry_token = getattr(args, "telemetry_token", None)
+    if args.telemetry_port and telemetry_host not in ("127.0.0.1", "localhost", "::1", "[::1]"):
+        import os
+        token = telemetry_token or os.environ.get("SINA_BRIDGE_TOKEN")
+        if not token:
+            raise CliError("--telemetry-token (or SINA_BRIDGE_TOKEN) is mandatory when --telemetry-host is non-loopback")
 
     scenario = None
     path = None
-    if args.camera or (args.provider == "oak" and not (
+    webcam_arg = getattr(args, "webcam", None)
+    if webcam_arg is not None:
+        kind = "webcam"
+        # Parse numeric strings like "0" into int
+        try:
+            path = int(webcam_arg)
+        except ValueError:
+            path = str(webcam_arg)
+    elif args.camera or (args.provider == "oak" and not (
             args.scenario or args.replay or args.video or args.image_dir)):
         kind = "camera"
     elif args.video:
@@ -145,9 +169,9 @@ def plan_run(args: argparse.Namespace) -> RunPlan:
 
     if args.provider == "oak" and kind != "camera":
         raise CliError("--provider oak needs the live camera; it cannot be combined "
-                       "with --scenario/--replay/--video/--image-dir")
-    if args.loop and kind == "camera":
-        raise CliError("--loop does not apply to the live camera")
+                       "with --scenario/--replay/--video/--image-dir/--webcam")
+    if args.loop and kind in ("camera", "webcam"):
+        raise CliError("--loop does not apply to live camera / webcam sources")
 
     detector = args.detector
     if detector == "auto":
@@ -172,6 +196,8 @@ def plan_run(args: argparse.Namespace) -> RunPlan:
         export_dir=args.export_dir,
         record_path=args.record,
         telemetry_port=args.telemetry_port,
+        telemetry_host=telemetry_host,
+        telemetry_token=telemetry_token,
     )
 
 
@@ -186,6 +212,9 @@ def make_source(plan: RunPlan, loop: bool) -> FrameSource:
         return VideoFileSource(plan.path, loop=loop)
     if plan.source_kind == "images":
         return ImageDirSource(plan.path, loop=loop)
+    if plan.source_kind == "webcam":
+        from camera.webcam import WebcamFrameSource
+        return WebcamFrameSource(source=plan.path)
     return OakFrameSource(enable_stereo=(plan.provider == "oak"))
 
 
@@ -275,6 +304,8 @@ def execute(args: argparse.Namespace, plan: RunPlan) -> int:
                 audio=audio,
                 source=source,
                 port=plan.telemetry_port,
+                host=plan.telemetry_host,
+                token=plan.telemetry_token,
             )
             publisher.start()
 

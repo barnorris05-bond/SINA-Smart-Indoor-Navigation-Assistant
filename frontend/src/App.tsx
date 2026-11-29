@@ -3,11 +3,14 @@ import { useNotchState } from './hooks/useNotchState';
 import { useReducedMotion } from './hooks/useReducedMotion';
 import { useBackendTelemetry } from './hooks/useBackendTelemetry';
 import { useAlertWaveform } from './hooks/useAlertWaveform';
+import { useWakeLock } from './hooks/useWakeLock';
+import { useSpatialAudio } from './hooks/useSpatialAudio';
 import { getTelemetryUrl } from './services/backendApi';
 import { Notch } from './components/Notch';
 import { ExpandedPanel } from './components/ExpandedPanel';
 import { StateIndicator } from './components/StateIndicator';
 import { LiquidWakeOverlay } from './components/LiquidWakeOverlay';
+import { AriaAnnouncer } from './components/AriaAnnouncer';
 import type { NotchDiagnostics } from './types/notch';
 import './styles/notch.css';
 import './styles/sina.css';
@@ -15,9 +18,15 @@ import './styles/sina.css';
 export const App: React.FC = () => {
   const { mode, frame, provenance, alerts, controls, setControl, frameAgeMs, isExternalSource } = useBackendTelemetry();
   const decision = frame?.decision ?? null;
+  const primaryObstacle = frame?.obstacles?.[0];
+  const primaryRegion = primaryObstacle?.region ?? 'CENTER';
   const { state, diagnosticOpen, setDiagnosticOpen, toggle, collapse } = useNotchState(decision);
   const reducedMotion = useReducedMotion();
   const { speaking, waveform, volume } = useAlertWaveform(alerts[0], controls.audio_muted);
+
+  // Screen Wake Lock & Earcon-first Spatial Audio
+  useWakeLock(mode === 'live' || mode === 'stale');
+  useSpatialAudio(decision, primaryRegion, controls.audio_muted);
 
   const [isWakingUp, setIsWakingUp] = useState(true);
 
@@ -83,6 +92,7 @@ export const App: React.FC = () => {
 
   return (
     <>
+      <AriaAnnouncer decision={decision} provenance={provenance} alertText={alerts[0]?.text} />
       {isWakingUp && <LiquidWakeOverlay onAnimationEnd={handleWakeEnd} reducedMotion={reducedMotion} />}
       <div
         className={`notch-island-shell ${isExpanded ? 'expanded' : ''} ${state === 'emergency_stop' ? 'emergency_stop' : ''}`}

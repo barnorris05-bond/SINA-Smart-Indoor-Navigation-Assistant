@@ -20,3 +20,19 @@ MEASUREMENT_STALE_S = 2.0
 # navigation decisions. Must be False once real depth is validated,
 # or mock values could contaminate a live assistive system.
 ALLOW_SIMULATED_FOR_NAVIGATION = True
+
+from pathlib import Path
+
+# HuggingFace model checkpoint for indoor monocular metric depth
+MONOCULAR_MODEL_ID = "depth-anything/Depth-Anything-V2-Metric-Indoor-Small-hf"
+
+# Calibration scale file path
+MONOCULAR_SCALE_PATH = Path(__file__).resolve().parent.parent / "calibration" / "monocular_scale.json"
+
+# Inner-core ROI ratios for foreground MAD fusion:
+# 50% width centered, 60% height centered
+ROI_WIDTH_RATIO = 0.50
+ROI_HEIGHT_RATIO = 0.60
+
+# Percentile anchor for closest robust depth
+PERCENTILE_ANCHOR = 35.0

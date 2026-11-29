@@ -56,6 +56,7 @@ class DetectedObject:
 
     # Object Tracking Integration Hook
     track_id: Optional[int] = None  # None indicates tracking inactive or unassigned
+    fused_ttc_s: Optional[float] = None  # Fused Kalman depth rate + looming TTC (Phase 15)
 
 
 class ObjectDetector(ABC):

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type {
   AlertEntry, Controls, LinkMode, Provenance, TelemetryFrame,
 } from '../types/notch';
-import { getTelemetryUrl, postControl } from '../services/backendApi';
+import { getAuthToken, getBaseUrl, getTelemetryUrl, postControl, shouldAutoConnect } from '../services/backendApi';
 import { createSimulator } from '../services/simulator';
 
 const DEFAULT_CONTROLS: Controls = {
@@ -11,8 +11,7 @@ const DEFAULT_CONTROLS: Controls = {
   audio_muted: false,
 };
 const STALE_AFTER_MS = 1500;
-const RETRY_MS = 4000;
-const BOOT_GRACE_MS = 1200;
+const RETRY_MS = 3000;
 const MAX_ALERTS = 30;
 
 export function useBackendTelemetry() {
@@ -35,7 +34,7 @@ export function useBackendTelemetry() {
 
   useEffect(() => {
     let cancelled = false;
-    let es: EventSource | null = null;
+    let abortController: AbortController | null = null;
     let simTimer: number | undefined;
     let retryTimer: number | undefined;
     const sim = createSimulator();
@@ -57,45 +56,112 @@ export function useBackendTelemetry() {
         simTimer = undefined;
       }
     };
+
     const startSim = () => {
       if (simTimer !== undefined || cancelled) return;
       updateMode('demo');
       simTimer = window.setInterval(() => pushFrame(sim.next(controlsRef.current)), 200);
     };
 
-    const connect = () => {
+    if (!shouldAutoConnect()) {
+      // Running on public origin without explicit bridge endpoint -> run demo safely
+      startSim();
+      const clock = window.setInterval(() => setNow(Date.now()), 500);
+      return () => {
+        cancelled = true;
+        stopSim();
+        window.clearInterval(clock);
+      };
+    }
+
+    // Try loopback permission query if available in Chromium
+    if (typeof navigator !== 'undefined' && 'permissions' in navigator && navigator.permissions?.query) {
+      try {
+        (navigator.permissions.query as any)({ name: 'loopback-network' }).catch(() => {});
+      } catch {
+        // Ignored if unsupported
+      }
+    }
+
+    const connectFetchStream = async () => {
       if (cancelled) return;
-      es = new EventSource(getTelemetryUrl());
-      es.onmessage = (ev) => {
-        try {
-          const f = JSON.parse(ev.data) as TelemetryFrame;
-          stopSim();
-          updateMode('live');
-          pushFrame(f);
-        } catch {
-          /* ignore malformed frame */
+      abortController = new AbortController();
+      const token = getAuthToken();
+      const headers: Record<string, string> = { Accept: 'text/event-stream' };
+      if (token) {
+        headers['Authorization'] = `Bearer ${token}`;
+      }
+      const isLoopbackTarget = getBaseUrl().includes('127.0.0.1') || getBaseUrl().includes('localhost');
+      const fetchOpts: RequestInit & { targetAddressSpace?: string } = {
+        signal: abortController.signal,
+        headers,
+      };
+      if (isLoopbackTarget) {
+        fetchOpts.targetAddressSpace = 'loopback';
+      }
+
+      try {
+        const res = await fetch(getTelemetryUrl(), fetchOpts);
+        if (!res.ok || !res.body) {
+          throw new Error(`HTTP ${res.status}`);
         }
-      };
-      es.onerror = () => {
-        es?.close();
-        es = null;
-        startSim();
-        retryTimer = window.setTimeout(connect, RETRY_MS);
-      };
+        stopSim();
+        updateMode('live');
+
+        const reader = res.body.getReader();
+        const decoder = new TextDecoder();
+        let buffer = '';
+
+        while (!cancelled) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          buffer += decoder.decode(value, { stream: true });
+          const lines = buffer.split('\n');
+          buffer = lines.pop() ?? '';
+
+          for (const line of lines) {
+            const trimmed = line.trim();
+            if (trimmed.startsWith('data: ')) {
+              try {
+                const f = JSON.parse(trimmed.slice(6)) as TelemetryFrame;
+                pushFrame(f);
+                if (modeRef.current !== 'live') {
+                  updateMode('live');
+                }
+              } catch {
+                /* ignore malformed frame */
+              }
+            }
+          }
+        }
+      } catch (err: any) {
+        if (cancelled) return;
+        // Fail-safe link loss handling:
+        // If we were previously live, transition to STALE, freeze last frame, withdraw decision,
+        // and NEVER switch to demo/simulator.
+        if (modeRef.current === 'live' || modeRef.current === 'stale') {
+          updateMode('stale');
+        } else {
+          // If we never connected initially from connecting state, boot into demo mode
+          startSim();
+        }
+      } finally {
+        if (!cancelled) {
+          retryTimer = window.setTimeout(connectFetchStream, RETRY_MS);
+        }
+      }
     };
 
-    connect();
-    const bootTimer = window.setTimeout(() => {
-      if (lastFrameAt.current === 0) startSim();
-    }, BOOT_GRACE_MS);
+    connectFetchStream();
     const clock = window.setInterval(() => setNow(Date.now()), 500);
 
     return () => {
       cancelled = true;
-      es?.close();
+      if (abortController) {
+        abortController.abort();
+      }
       stopSim();
       window.clearTimeout(retryTimer);
-      window.clearTimeout(bootTimer);
       window.clearInterval(clock);
     };
   }, []);
@@ -110,19 +176,48 @@ export function useBackendTelemetry() {
   }, []);
 
   const frameAgeMs = lastFrameAt.current ? now - lastFrameAt.current : null;
-  const stale = mode === 'live' && frameAgeMs !== null && frameAgeMs > STALE_AFTER_MS;
-  const provenance: Provenance | null = frame ? (stale ? 'STALE' : frame.provenance) : null;
+  const isStale = mode === 'stale' || (mode === 'live' && frameAgeMs !== null && frameAgeMs > STALE_AFTER_MS);
+  const effectiveMode: LinkMode = isStale ? 'stale' : mode;
+
+  // Under STALE condition: withdraw active decision (null -> 'Waiting') to prevent acting on stale data
+  const effectiveFrame: TelemetryFrame | null = useMemo(() => {
+    if (!frame) return null;
+    if (effectiveMode === 'stale') {
+      return {
+        ...frame,
+        provenance: 'STALE',
+        decision: null as any,
+        reason: 'Waiting / Stale frame link',
+      };
+    }
+    return frame;
+  }, [frame, effectiveMode]);
+
+  const provenance: Provenance | null = effectiveFrame ? effectiveFrame.provenance : null;
 
   // In live mode the backend frame is the source of truth for what is active.
   const effectiveControls: Controls = useMemo(
     () =>
-      mode === 'live' && frame
-        ? { scenario: frame.scenario, depth_provider: frame.depth_provider, audio_muted: frame.audio_muted }
+      (effectiveMode === 'live' || effectiveMode === 'stale') && effectiveFrame
+        ? {
+            scenario: effectiveFrame.scenario,
+            depth_provider: effectiveFrame.depth_provider,
+            audio_muted: effectiveFrame.audio_muted,
+          }
         : controls,
-    [mode, frame, controls],
+    [effectiveMode, effectiveFrame, controls],
   );
 
-  const isExternalSource = frame?.scenario === '__external__';
+  const isExternalSource = effectiveFrame?.scenario === '__external__';
 
-  return { mode, frame, provenance, alerts, controls: effectiveControls, setControl, frameAgeMs, isExternalSource };
+  return {
+    mode: effectiveMode,
+    frame: effectiveFrame,
+    provenance,
+    alerts,
+    controls: effectiveControls,
+    setControl,
+    frameAgeMs,
+    isExternalSource,
+  };
 }

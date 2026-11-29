@@ -291,3 +291,10 @@ class ImageDirSource(FrameSource):
             self._index += 1
             return frame
         return None
+
+
+def __getattr__(name: str):
+    if name == "WebcamFrameSource":
+        from camera.webcam import WebcamFrameSource
+        return WebcamFrameSource
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")

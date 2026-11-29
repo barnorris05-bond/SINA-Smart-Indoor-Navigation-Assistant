@@ -94,7 +94,7 @@ def distance_usable(det: DetectedObject) -> bool:
     """Mirror of DistanceNavigator's usability rule (single policy)."""
     if det.distance is None:
         return False
-    if det.distance_provenance == "MEASURED":
+    if det.distance_provenance in ("MEASURED", "ESTIMATED"):
         return True
     if det.distance_provenance == "SIMULATED":
         return ALLOW_SIMULATED_FOR_NAVIGATION
@@ -144,6 +144,8 @@ class RiskEstimator:
         if usable:
             if det.distance_provenance == "MEASURED":
                 provenance = "MEASURED"
+            elif det.distance_provenance == "ESTIMATED":
+                provenance = "ESTIMATED"
             else:
                 provenance = "SIMULATED"
 
@@ -185,6 +187,25 @@ class RiskEstimator:
     # Rule ladder
     # ======================================================
 
+    @staticmethod
+    def _scale_thresholds(provenance: str, calibrated: bool = False):
+        if provenance == "ESTIMATED":
+            if calibrated:
+                # Range-proportional margins: x1.25 + 0.20 m
+                return (
+                    CRITICAL_DISTANCE_M * 1.25 + 0.20,
+                    WARNING_DISTANCE_M * 1.25 + 0.20,
+                    FAR_DISTANCE_M * 1.25 + 0.20,
+                )
+            else:
+                # Range-proportional margins uncalibrated: x1.40 + 0.20 m
+                return (
+                    CRITICAL_DISTANCE_M * 1.40 + 0.20,
+                    WARNING_DISTANCE_M * 1.40 + 0.20,
+                    FAR_DISTANCE_M * 1.40 + 0.20,
+                )
+        return CRITICAL_DISTANCE_M, WARNING_DISTANCE_M, FAR_DISTANCE_M
+
     def _ladder(
         self,
         det: DetectedObject,
@@ -199,10 +220,12 @@ class RiskEstimator:
         high_priority = det.priority >= CRITICAL_PRIORITY_THRESHOLD
         approaching = det.motion_state == "APPROACHING"
 
+        crit_dist, warn_dist, far_dist = self._scale_thresholds(det.distance_provenance)
+
         # ---- CRITICAL ------------------------------------------------
-        if d <= CRITICAL_DISTANCE_M:
+        if d <= crit_dist:
             reasons.append(
-                f"distance {d:.1f}m <= critical {CRITICAL_DISTANCE_M:.1f}m")
+                f"distance {d:.1f}m <= critical {crit_dist:.1f}m")
             return RiskLevel.CRITICAL
         if ttc is not None and ttc <= TTC_CRITICAL_S:
             reasons.append(f"TTC {ttc:.1f}s <= {TTC_CRITICAL_S:.1f}s")
@@ -212,32 +235,32 @@ class RiskEstimator:
         if ttc is not None and ttc <= TTC_WARNING_S:
             reasons.append(f"TTC {ttc:.1f}s <= {TTC_WARNING_S:.1f}s")
             return RiskLevel.HIGH
-        if d < WARNING_DISTANCE_M and (high_priority or approaching):
+        if d < warn_dist and (high_priority or approaching):
             qualifier = " + ".join(
                 q for q in ("high-priority" if high_priority else "",
                             "approaching" if approaching else "") if q
             )
             reasons.append(
-                f"distance {d:.1f}m < warning {WARNING_DISTANCE_M:.1f}m "
+                f"distance {d:.1f}m < warning {warn_dist:.1f}m "
                 f"+ {qualifier}")
             return RiskLevel.HIGH
-        if high_priority and approaching and d < FAR_DISTANCE_M:
+        if high_priority and approaching and d < far_dist:
             reasons.append(
                 f"high-priority {det.label.lower()} approaching at {d:.1f}m")
             return RiskLevel.HIGH
 
         # ---- MEDIUM --------------------------------------------------
-        if d < WARNING_DISTANCE_M:
+        if d < warn_dist:
             reasons.append(
-                f"distance {d:.1f}m < warning {WARNING_DISTANCE_M:.1f}m")
+                f"distance {d:.1f}m < warning {warn_dist:.1f}m")
             return RiskLevel.MEDIUM
-        if high_priority and d < FAR_DISTANCE_M:
+        if high_priority and d < far_dist:
             reasons.append(
                 f"high-priority {det.label.lower()} at {d:.1f}m")
             return RiskLevel.MEDIUM
 
         # ---- LOW -----------------------------------------------------
-        reasons.append(f"far ({d:.1f}m >= {FAR_DISTANCE_M:.1f}m), low priority")
+        reasons.append(f"far ({d:.1f}m >= {far_dist:.1f}m), low priority")
         return RiskLevel.LOW
 
     @staticmethod

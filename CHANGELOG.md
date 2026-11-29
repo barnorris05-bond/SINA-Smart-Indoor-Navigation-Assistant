@@ -4,6 +4,20 @@ All notable changes to the Smart Indoor Navigation Assistant (SINA) project will
 
 ---
 
+## - 2026-11-29 (Waves 0-6: Production Hardening, Monocular Depth, Perception & Web Audio)
+### Added
+- **Webcam & Smartphone IP Stream (`camera/webcam.py`)**: `WebcamFrameSource` supports USB webcam device indices (`0`, `1`) and IP camera stream URLs (`http://...`, `rtsp://...`) with a daemon capture thread and atomic latest-frame buffer. Added CLI `--webcam`.
+- **Monocular Metric Depth Provider (`depth/monocular_provider.py`)**: `MonocularDepthProvider` implements the `DepthProvider` interface producing `DistanceProvenance.ESTIMATED` values with lazy-imported `transformers`/`torch`/`PIL`, injectable predictor callable, and metric scale sidecar (`calibration/monocular_scale.json`).
+- **Foreground MAD Fusion & Looming TTC**: `DistanceFusion` inner-core ROI sampling with percentile anchor ($d_{P35}$) and range-scaled MAD outlier rejection. `MotionEstimator` includes 1D adaptive depth Kalman filter and bounding box looming scale-expansion TTC ($h/\dot{h}$), stamping `fused_ttc_s`.
+- **Fast-Path STOP Bypass**: Single-frame emergency STOP bypass in `TemporalNavigator` for critical TTC / imminent collisions.
+- **Range-Proportional Safety Margins**: `RiskEstimator` scales warn/stop distance thresholds for `ESTIMATED` monocular depth by $\times 1.25 + 0.20\text{ m}$ ($\times 1.40 + 0.20\text{ m}$ uncalibrated).
+- **Security & DNS-Rebind Protection**: Hardened `app/telemetry_bridge.py` with origin allowlist, `Host` header loopback/configured validation against DNS rebinding, and `--telemetry-token` / `SINA_BRIDGE_TOKEN` bearer auth.
+- **Fail-Safe Link Loss Handling**: `useBackendTelemetry.ts` transitions from live stream drop directly to `STALE` mode indefinitely until reconnect, freezing the last frame and withdrawing active decision (`Waiting / Stale`), never falling back silently to simulated demo frames.
+- **Vercel & Browser Deployment**: Added `frontend/vercel.json` SPA configuration and `frontend/.env.example`. Added `useWakeLock` Screen Wake Lock hook, `AriaAnnouncer` accessible live region, and `useSpatialAudio` earcon-first stereo-panned sound + haptics.
+- **Test Suite**: 753 offline `pytest` tests pass (+12 new tests), 375 `unittest` tests pass, TypeScript typecheck and frontend production build pass with zero errors.
+
+---
+
 ## - 2026-11-29 (Notch HUD frontend + loopback telemetry bridge)
 ### Added
 - **`frontend/`** (29 files): Electron + React + TypeScript + Vite floating "dynamic notch" HUD — morphing capsule, liquid wake overlay, voice orb, waveform, click-through Electron shell, CSS token layer, and a built-in demo simulator so the UI runs with no backend at all.

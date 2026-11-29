@@ -116,7 +116,7 @@ class DistanceFusion:
         det.distance_source = measurement.source
 
         if measurement.usable and (
-            measurement.provenance == DistanceProvenance.MEASURED
+            measurement.provenance in (DistanceProvenance.MEASURED, DistanceProvenance.ESTIMATED)
             or self._allow_simulated
         ):
             det.distance = measurement.distance_m

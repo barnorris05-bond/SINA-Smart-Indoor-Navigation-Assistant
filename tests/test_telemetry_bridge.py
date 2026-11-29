@@ -74,9 +74,10 @@ def test_health_and_404(bridge):
 
 def test_sse_receives_published_frame_and_replays_last(bridge):
     bridge.publish(_frame(seq=7))  # cached before any client connects
-    with urllib.request.urlopen(_url(bridge, "/telemetry"), timeout=5) as r:
+    req = urllib.request.Request(_url(bridge, "/telemetry"), headers={"Origin": "http://localhost:5173"})
+    with urllib.request.urlopen(req, timeout=5) as r:
         assert r.headers["Content-Type"] == "text/event-stream"
-        assert r.headers["Access-Control-Allow-Origin"] == "*"
+        assert r.headers["Access-Control-Allow-Origin"] == "http://localhost:5173"
         first = r.readline().decode()
         assert first.startswith("data: ")
         assert json.loads(first[6:])["seq"] == 7
@@ -84,6 +85,43 @@ def test_sse_receives_published_frame_and_replays_last(bridge):
         bridge.publish(_frame(seq=8, decision="CONTINUE", alert=None))
         second = r.readline().decode()
         assert json.loads(second[6:])["seq"] == 8
+
+
+def test_cors_rejects_unlisted_origin(bridge):
+    req = urllib.request.Request(_url(bridge, "/health"), headers={"Origin": "http://evil-attacker.com"})
+    with pytest.raises(urllib.error.HTTPError) as exc:
+        urllib.request.urlopen(req, timeout=3)
+    assert exc.value.code == 403
+
+
+def test_host_header_validation_blocks_dns_rebinding(bridge):
+    req = urllib.request.Request(_url(bridge, "/health"), headers={"Host": "attacker.com"})
+    with pytest.raises(urllib.error.HTTPError) as exc:
+        urllib.request.urlopen(req, timeout=3)
+    assert exc.value.code == 403
+
+
+def test_token_auth_protection():
+    b = TelemetryBridge(port=0, token="secret123")
+    b.start()
+    try:
+        # Without token -> 401
+        with pytest.raises(urllib.error.HTTPError) as exc:
+            urllib.request.urlopen(_url(b, "/telemetry"), timeout=3)
+        assert exc.value.code == 401
+
+        # With wrong token -> 401
+        req_wrong = urllib.request.Request(_url(b, "/telemetry"), headers={"Authorization": "Bearer wrong"})
+        with pytest.raises(urllib.error.HTTPError) as exc:
+            urllib.request.urlopen(req_wrong, timeout=3)
+        assert exc.value.code == 401
+
+        # With correct token -> 200
+        req_ok = urllib.request.Request(_url(b, "/telemetry"), headers={"Authorization": "Bearer secret123"})
+        with urllib.request.urlopen(req_ok, timeout=3) as r:
+            assert r.headers["Content-Type"] == "text/event-stream"
+    finally:
+        b.stop()
 
 
 def test_publish_with_no_clients_does_not_block(bridge):
@@ -132,9 +170,10 @@ def test_control_post_rejects_malformed_json(bridge):
 
 
 def test_cors_preflight(bridge):
-    req = urllib.request.Request(_url(bridge, "/control"), method="OPTIONS")
+    req = urllib.request.Request(_url(bridge, "/control"), method="OPTIONS", headers={"Origin": "http://localhost:5173"})
     with urllib.request.urlopen(req, timeout=3) as r:
         assert r.status == 204
+        assert r.headers["Access-Control-Allow-Origin"] == "http://localhost:5173"
         assert "Content-Type" in r.headers["Access-Control-Allow-Headers"]
 
 

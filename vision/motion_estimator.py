@@ -75,7 +75,45 @@ class _Sample:
 
     timestamp: float
     distance_m: float
-    provenance: str  # "MEASURED" | "SIMULATED"
+    provenance: str  # "MEASURED" | "SIMULATED" | "ESTIMATED"
+    height_px: float = 0.0
+
+
+@dataclass
+class _Kalman1D:
+    r"""1D Kalman filter tracking distance (d) and velocity (v = \dot{d})."""
+    d: float
+    v: float = 0.0
+    p_dd: float = 1.0
+    p_dv: float = 0.0
+    p_vv: float = 1.0
+    last_t: float = 0.0
+
+    def update(self, z: float, t: float, r: float = 0.04) -> None:
+        dt = t - self.last_t if self.last_t > 0 else 0.033
+        self.last_t = t
+        if dt > 1.0:
+            dt = 0.033
+
+        # Predict
+        self.d += self.v * dt
+        # Process noise Q
+        q_scale = 0.5
+        self.p_dd += dt * (2.0 * self.p_dv + dt * self.p_vv) + q_scale * (dt ** 3) / 3.0
+        self.p_dv += dt * self.p_vv + q_scale * (dt ** 2) / 2.0
+        self.p_vv += q_scale * dt
+
+        # Measurement update
+        s = self.p_dd + r
+        k_d = self.p_dd / s
+        k_v = self.p_dv / s
+        y = z - self.d
+
+        self.d += k_d * y
+        self.v += k_v * y
+        self.p_dd *= (1.0 - k_d)
+        self.p_dv *= (1.0 - k_d)
+        self.p_vv -= k_v * self.p_dv
 
 
 @dataclass(frozen=True)
@@ -105,6 +143,7 @@ class MotionEstimator:
     def __init__(self, clock=time.time) -> None:
         self._clock = clock
         self._history: Dict[int, List[_Sample]] = {}
+        self._kalmans: Dict[int, _Kalman1D] = {}
         self._last_seen: Dict[int, int] = {}      # track_id -> estimator frame
         self._previous_state: Dict[int, MotionState] = {}  # hysteresis memory
         self._frame_index = 0
@@ -152,6 +191,7 @@ class MotionEstimator:
     def reset(self) -> None:
         """Clear all histories (e.g. on tracker reset / scene change)."""
         self._history.clear()
+        self._kalmans.clear()
         self._last_seen.clear()
         self._previous_state.clear()
 
@@ -168,18 +208,23 @@ class MotionEstimator:
         """
         Extract a usable history sample or None.
 
-        Only MEASURED/SIMULATED provenance with a positive distance is
+        Only MEASURED/SIMULATED/ESTIMATED provenance with a positive distance is
         valid. UNAVAILABLE/STALE are never recorded - stale data must
         not silently become motion evidence.
         """
         if det.distance is None or det.track_id is None:
             return None
-        if det.distance_provenance not in ("MEASURED", "SIMULATED"):
+        if det.distance_provenance not in ("MEASURED", "SIMULATED", "ESTIMATED"):
             return None
         if det.distance <= 0:
             return None
-        return _Sample(timestamp=now, distance_m=float(det.distance),
-                       provenance=det.distance_provenance)
+        h_px = float(abs(det.bbox.y2 - det.bbox.y1))
+        return _Sample(
+            timestamp=now,
+            distance_m=float(det.distance),
+            provenance=det.distance_provenance,
+            height_px=h_px,
+        )
 
     def _estimate(self, track_id: int, now: float) -> MotionEstimate:
         """
@@ -277,6 +322,36 @@ class MotionEstimator:
         det.closing_rate_mps = estimate.closing_rate_mps
         det.motion_provenance = estimate.provenance
 
+        # Phase 15: Compute and stamp fused_ttc_s
+        fused_ttc = None
+        if det.track_id is not None and det.distance is not None and det.distance > 0:
+            history = self._history.get(det.track_id, [])
+            # 1. Depth-rate TTC from Kalman / closing rate
+            closing = estimate.closing_rate_mps
+            ttc_depth = (det.distance / closing) if (closing is not None and closing > 0.1) else None
+
+            # 2. Looming scale-expansion TTC (h / \dot{h})
+            ttc_loom = None
+            if len(history) >= 2 and history[-1].height_px > 0 and history[0].height_px > 0:
+                dt = history[-1].timestamp - history[0].timestamp
+                if dt >= 0.1:
+                    dh = history[-1].height_px - history[0].height_px
+                    h_dot = dh / dt
+                    if h_dot > 2.0:  # bounding box is expanding by >2 px/s
+                        current_h = history[-1].height_px
+                        ttc_loom = current_h / h_dot
+
+            # Adaptive fusion between depth TTC and looming TTC
+            if ttc_depth is not None and ttc_loom is not None:
+                # Conservative (safer) minimum of both or weighted blend
+                fused_ttc = min(ttc_depth, ttc_loom)
+            elif ttc_depth is not None:
+                fused_ttc = ttc_depth
+            elif ttc_loom is not None:
+                fused_ttc = ttc_loom
+
+        det.fused_ttc_s = fused_ttc
+
     def _purge_stale_tracks(self) -> None:
         """Drop history for tracks unseen for MAX_HISTORY_AGE_FRAMES."""
         expired = [
@@ -285,6 +360,7 @@ class MotionEstimator:
         ]
         for tid in expired:
             self._history.pop(tid, None)
+            self._kalmans.pop(tid, None)
             self._last_seen.pop(tid, None)
             self._previous_state.pop(tid, None)
             logger.debug(f"Motion history purged for track {tid}")

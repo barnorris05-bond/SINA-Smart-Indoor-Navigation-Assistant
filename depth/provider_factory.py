@@ -70,7 +70,7 @@ def create_distance_fusion(camera_manager=None) -> DistanceFusion:
 # Explicit (CLI-driven) construction — no config-flag pairing
 # ==========================================================
 
-PROVIDER_KINDS = ("mock", "oak")
+PROVIDER_KINDS = ("mock", "oak", "monocular")
 MOCK_MODES = ("scenario", "bbox", "depthmap")
 
 
@@ -83,14 +83,15 @@ def build_provider(
 ) -> DepthProvider:
     """
     Build a DepthProvider from explicit arguments (used by main.py's
-    --provider flag). This is the swap point between SIMULATED and
-    MEASURED depth: everything downstream depends only on DepthProvider.
+    --provider flag). This is the swap point between SIMULATED, ESTIMATED,
+    and MEASURED depth: everything downstream depends only on DepthProvider.
 
-    kind="mock"  mock_mode "scenario"|"bbox" -> MockDepthProvider,
-                 "depthmap" -> SyntheticDepthProvider (synthetic frames only),
-                 None -> config/mock_depth.MOCK_MODE
-    kind="oak"   OakStereoDepthProvider; requires a started camera manager
-                 whose stereo branch was enabled (OakFrameSource(enable_stereo=True))
+    kind="mock"       mock_mode "scenario"|"bbox" -> MockDepthProvider,
+                      "depthmap" -> SyntheticDepthProvider (synthetic frames only),
+                      None -> config/mock_depth.MOCK_MODE
+    kind="oak"        OakStereoDepthProvider; requires a started camera manager
+                      whose stereo branch was enabled (OakFrameSource(enable_stereo=True))
+    kind="monocular"  MonocularDepthProvider; uses monocular metric depth model
     """
     import time as _time
     clock = clock or _time.time
@@ -106,4 +107,7 @@ def build_provider(
             raise ValueError("provider 'oak' requires a started camera manager")
         from depth.oak_provider import OakStereoDepthProvider  # lazy
         return OakStereoDepthProvider(camera_manager)
+    if kind == "monocular":
+        from depth.monocular_provider import MonocularDepthProvider  # lazy
+        return MonocularDepthProvider(clock=clock)
     raise ValueError(f"unknown provider {kind!r}; expected one of {PROVIDER_KINDS}")

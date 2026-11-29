@@ -82,3 +82,12 @@ python run_sina_notch.py                                 # defaults: approaching
 python run_sina_notch.py --scenario mixed --no-audio
 python run_sina_notch.py --port 8791 --headless          # headless SINA, Electron notch
 python run_sina_notch.py --video corridor.mp4            # external source (needs yolo weights)
+python run_sina_notch.py --webcam 0                      # live USB webcam
+python run_sina_notch.py --webcam http://192.168.1.50:8080/video # smartphone IP stream
+
+# ---------------------------------------------------------------
+# 9. Vercel Cloud Deployment (Frontend)
+# ---------------------------------------------------------------
+# Deploy the standalone notch HUD to Vercel production:
+cd frontend
+npx vercel --prod

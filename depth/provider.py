@@ -32,6 +32,7 @@ class DistanceProvenance(Enum):
 
     MEASURED = "MEASURED"
     SIMULATED = "SIMULATED"
+    ESTIMATED = "ESTIMATED"
     UNAVAILABLE = "UNAVAILABLE"
     STALE = "STALE"
 
@@ -62,7 +63,8 @@ class DepthMeasurement:
         return (
             self.distance_m is not None
             and self.provenance in (DistanceProvenance.MEASURED,
-                                    DistanceProvenance.SIMULATED)
+                                    DistanceProvenance.SIMULATED,
+                                    DistanceProvenance.ESTIMATED)
         )
 
     @property

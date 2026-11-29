@@ -97,7 +97,7 @@ DEVELOPMENT/TEST - not calibrated):
     (label, region, distance bucket) stays with the held action.
 """
 
-from typing import List
+from typing import List, Optional
 
 from vision.object_detector import DetectedObject
 from navigation.navigation_types import NavigationAction
@@ -175,12 +175,30 @@ class TemporalNavigator:
     # Public API
     # ======================================================
 
+    def _fast_path_stop(self, detections: List[DetectedObject]) -> Optional[NavigationDecision]:
+        """Fast-path bypass directly returning STOP for critical TTC or imminent obstacle."""
+        for det in detections:
+            # Check critical fused TTC (<= 1.5s)
+            if det.fused_ttc_s is not None and det.fused_ttc_s <= 1.5:
+                track_note = f" (track #{det.track_id})" if det.track_id is not None else ""
+                return NavigationDecision(
+                    action=NavigationAction.STOP,
+                    reason=f"Imminent collision: {det.label.lower()}{track_note} (TTC {det.fused_ttc_s:.1f}s)",
+                    priority=det.priority,
+                    trigger=det,
+                )
+        return None
+
     def decide(self, detections: List[DetectedObject]) -> NavigationDecision:
         """
         Produce the stabilized decision for this frame. Non-mutating:
         detections are only read (risk annotation is consumed, never
         recomputed or modified).
         """
+        fast_stop = self._fast_path_stop(detections)
+        if fast_stop is not None:
+            return self._accept(fast_stop, 4)
+
         candidate = self._inner.decide(detections)
         scene_risk = self._scene_risk_severity(detections)
 

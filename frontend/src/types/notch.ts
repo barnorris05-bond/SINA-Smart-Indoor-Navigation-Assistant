@@ -7,7 +7,7 @@ export type NotchState = 'idle' | 'activating' | 'listening' | 'emergency_stop';
 
 // ---- SINA telemetry contract (mirrors app/telemetry_bridge.py) ----
 export type Decision = 'CONTINUE' | 'SLOW_DOWN' | 'MOVE_LEFT' | 'MOVE_RIGHT' | 'STOP';
-export type Provenance = 'MEASURED' | 'SIMULATED' | 'UNAVAILABLE' | 'STALE';
+export type Provenance = 'MEASURED' | 'SIMULATED' | 'ESTIMATED' | 'UNAVAILABLE' | 'STALE';
 export type Region = 'LEFT' | 'CENTER' | 'RIGHT';
 export type Scenario =
   | 'approaching_person'
@@ -16,7 +16,7 @@ export type Scenario =
   | 'mixed'
   | 'static_hazards'
   | '__external__';
-export type DepthProvider = 'mock' | 'oak';
+export type DepthProvider = 'mock' | 'oak' | 'monocular';
 
 export const SCENARIOS: Scenario[] = [
   'approaching_person',
@@ -62,7 +62,7 @@ export interface AlertEntry {
   decision: Decision;
 }
 
-export type LinkMode = 'connecting' | 'live' | 'demo';
+export type LinkMode = 'connecting' | 'live' | 'demo' | 'stale';
 
 export interface NotchDiagnostics {
   state: NotchState;

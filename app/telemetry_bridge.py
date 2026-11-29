@@ -22,15 +22,16 @@ the oldest frame is dropped when a slow client falls behind.
 from __future__ import annotations
 
 import json
+import os
 import queue
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from typing import Any, Callable, Dict, Iterable, List, Optional
+from typing import Any, Callable, Dict, Iterable, List, Optional, Set
 
 DECISIONS = ("CONTINUE", "SLOW_DOWN", "MOVE_LEFT", "MOVE_RIGHT", "STOP")
 # STALE is derived by the frontend when frames stop arriving; the backend never sends it.
-PROVENANCES = ("MEASURED", "SIMULATED", "UNAVAILABLE")
+PROVENANCES = ("MEASURED", "SIMULATED", "ESTIMATED", "UNAVAILABLE")
 REGIONS = ("LEFT", "CENTER", "RIGHT")
 SCENARIOS = (
     "approaching_person",
@@ -41,7 +42,19 @@ SCENARIOS = (
     "__external__",
 )
 EXTERNAL_SOURCE_LABEL = "__external__"
-DEPTH_PROVIDERS = ("mock", "oak")
+DEPTH_PROVIDERS = ("mock", "oak", "monocular")
+
+DEFAULT_ALLOWED_ORIGINS = {
+    "http://localhost:5173",
+    "http://127.0.0.1:5173",
+    "http://localhost:8765",
+    "http://127.0.0.1:8765",
+    "http://localhost:3000",
+    "http://127.0.0.1:3000",
+    "null",  # file:// origin in some electron environments if explicitly allowed
+}
+
+LOOPBACK_HOSTS = {"127.0.0.1", "localhost", "::1", "[::1]"}
 
 KEEPALIVE_S = 10.0
 MAX_BODY_BYTES = 4096
@@ -133,11 +146,17 @@ class TelemetryBridge:
         on_control: Optional[Callable[[Dict[str, Any]], None]] = None,
         initial_controls: Optional[Dict[str, Any]] = None,
         queue_size: int = 64,
+        allowed_origins: Optional[Iterable[str]] = None,
+        token: Optional[str] = None,
     ) -> None:
         self._host = host
         self._requested_port = port
         self._on_control = on_control
         self._queue_size = queue_size
+        self._token = token or os.environ.get("SINA_BRIDGE_TOKEN")
+        self._allowed_origins: Set[str] = (
+            set(allowed_origins) if allowed_origins is not None else set(DEFAULT_ALLOWED_ORIGINS)
+        )
         self._lock = threading.Lock()
         self._subscribers: List["queue.Queue[str]"] = []
         self._last_payload: Optional[str] = None
@@ -242,10 +261,52 @@ class _Handler(BaseHTTPRequestHandler):
     def log_message(self, format: str, *args: Any) -> None:  # keep the CLI quiet
         return
 
-    def _cors(self) -> None:
-        self.send_header("Access-Control-Allow-Origin", "*")
-        self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
-        self.send_header("Access-Control-Allow-Headers", "Content-Type")
+    def _validate_host(self) -> bool:
+        host_hdr = self.headers.get("Host", "")
+        # host_hdr can be "localhost:8765" or "127.0.0.1:8765" or "localhost"
+        hostname = host_hdr.split(":")[0].strip()
+        allowed_hosts = set(LOOPBACK_HOSTS)
+        allowed_hosts.add(self.owner._host)
+        if hostname not in allowed_hosts:
+            self._send_error_direct(403, "forbidden: invalid host")
+            return False
+        return True
+
+    def _check_auth(self) -> bool:
+        if not self.owner._token:
+            return True
+        auth = self.headers.get("Authorization", "")
+        expected = f"Bearer {self.owner._token}"
+        if auth != expected:
+            self._send_error_direct(401, "unauthorized: invalid or missing bearer token")
+            return False
+        return True
+
+    def _cors(self) -> bool:
+        """Sets CORS headers if origin is present and allowed. Returns False if origin is rejected."""
+        origin = self.headers.get("Origin")
+        if not origin:
+            # Same-origin or non-browser client (curl, backend, python urllib)
+            return True
+        if origin in self.owner._allowed_origins:
+            self.send_header("Access-Control-Allow-Origin", origin)
+            self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
+            self.send_header("Access-Control-Allow-Headers", "Content-Type, Authorization")
+            self.send_header("Vary", "Origin")
+            return True
+        return False
+
+    def _send_error_direct(self, status: int, message: str) -> None:
+        raw = json.dumps({"error": message}).encode("utf-8")
+        self.send_response(status)
+        origin = self.headers.get("Origin")
+        if origin and origin in self.owner._allowed_origins:
+            self.send_header("Access-Control-Allow-Origin", origin)
+            self.send_header("Vary", "Origin")
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(raw)))
+        self.end_headers()
+        self.wfile.write(raw)
 
     def _json(self, status: int, body: Dict[str, Any]) -> None:
         raw = json.dumps(body).encode("utf-8")
@@ -257,22 +318,44 @@ class _Handler(BaseHTTPRequestHandler):
         self.wfile.write(raw)
 
     def do_OPTIONS(self) -> None:  # CORS preflight
+        if not self._validate_host():
+            return
+        origin = self.headers.get("Origin")
+        if origin and origin not in self.owner._allowed_origins:
+            self._send_error_direct(403, "forbidden: origin not allowed")
+            return
         self.send_response(204)
         self._cors()
         self.send_header("Content-Length", "0")
         self.end_headers()
 
     def do_GET(self) -> None:
+        if not self._validate_host():
+            return
+        origin = self.headers.get("Origin")
+        if origin and origin not in self.owner._allowed_origins:
+            self._send_error_direct(403, "forbidden: origin not allowed")
+            return
         if self.path == "/health":
             self._json(200, {"ok": True})
         elif self.path == "/telemetry":
+            if not self._check_auth():
+                return
             self._stream()
         else:
             self._json(404, {"error": "not found"})
 
     def do_POST(self) -> None:
+        if not self._validate_host():
+            return
+        origin = self.headers.get("Origin")
+        if origin and origin not in self.owner._allowed_origins:
+            self._send_error_direct(403, "forbidden: origin not allowed")
+            return
         if self.path != "/control":
             self._json(404, {"error": "not found"})
+            return
+        if not self._check_auth():
             return
         try:
             length = int(self.headers.get("Content-Length", "0"))

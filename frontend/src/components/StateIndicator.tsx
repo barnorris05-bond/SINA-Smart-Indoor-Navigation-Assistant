@@ -13,6 +13,7 @@ export const DECISION_LABEL: Record<Decision, string> = {
 const PROVENANCE_HINT: Record<Provenance, string> = {
   MEASURED: 'Depth measured by the camera',
   SIMULATED: 'Synthetic depth (mock provider)',
+  ESTIMATED: 'Estimated depth (monocular model)',
   UNAVAILABLE: 'No depth data available',
   STALE: 'No fresh frame from the backend',
 };
@@ -62,12 +63,14 @@ export const StateIndicator: React.FC<DiagnosticsBarProps> = ({
       <div className="diagnostics-drawer">
         <div className="diagnostic-item">
           <span className="diag-label">Link:</span>
-          <span className={`diag-value ${diagnostics.linkMode === 'live' ? 'granted' : 'dormant'}`}>
+          <span className={`diag-value ${diagnostics.linkMode === 'live' ? 'granted' : diagnostics.linkMode === 'stale' ? 'dormant' : 'dormant'}`}>
             {diagnostics.linkMode === 'live'
               ? 'Live (SINA bridge)'
-              : diagnostics.linkMode === 'demo'
-                ? 'Standalone demo'
-                : 'Connecting...'}
+              : diagnostics.linkMode === 'stale'
+                ? 'Stale / Disconnected'
+                : diagnostics.linkMode === 'demo'
+                  ? 'Standalone demo'
+                  : 'Connecting...'}
           </span>
         </div>
         <div className="diagnostic-item">

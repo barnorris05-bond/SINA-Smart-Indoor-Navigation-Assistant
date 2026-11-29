@@ -25,7 +25,7 @@ from simulation.scenarios import get_scenario
 from utils.logger import logger
 
 # Depth provider -> run-level provenance shown on the HUD badge.
-PROVENANCE_BY_PROVIDER = {"oak": "MEASURED", "mock": "SIMULATED"}
+PROVENANCE_BY_PROVIDER = {"oak": "MEASURED", "mock": "SIMULATED", "monocular": "ESTIMATED"}
 REGIONS = ("LEFT", "CENTER", "RIGHT")
 
 
@@ -62,6 +62,8 @@ class TelemetryPublisher:
         source=None,
         host: str = "127.0.0.1",
         source_label: Optional[str] = None,
+        token: Optional[str] = None,
+        allowed_origins: Optional[List[str]] = None,
     ) -> None:
         self.host = host
         if source_label is not None:
@@ -88,6 +90,8 @@ class TelemetryPublisher:
                 "depth_provider": depth_provider,
                 "audio_muted": self.audio_muted,
             },
+            allowed_origins=allowed_origins,
+            token=token,
         )
 
     # -- lifecycle ------------------------------------------------------

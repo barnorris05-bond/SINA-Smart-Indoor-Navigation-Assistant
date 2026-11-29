@@ -125,6 +125,48 @@ class ObjectTracker:
         self._tracks: Dict[int, Track] = {}
         self._next_id = 1
         self._frame_index = 0
+        self._prev_gray = None
+
+    def _estimate_ego_motion(self, current_frame_gray, detections: List[DetectedObject]) -> Tuple[float, float]:
+        """Estimate camera ego-motion (dx, dy) using sparse Lucas-Kanade optical flow on background."""
+        if self._prev_gray is None or current_frame_gray is None:
+            self._prev_gray = current_frame_gray
+            return 0.0, 0.0
+
+        try:
+            import cv2
+            import numpy as np
+
+            # Mask out active bounding boxes so we only track background
+            mask = np.ones(self._prev_gray.shape, dtype=np.uint8) * 255
+            for det in detections:
+                x1, y1 = max(0, det.bbox.x1), max(0, det.bbox.y1)
+                x2, y2 = min(mask.shape[1], det.bbox.x2), min(mask.shape[0], det.bbox.y2)
+                mask[y1:y2, x1:x2] = 0
+
+            p0 = cv2.goodFeaturesToTrack(self._prev_gray, mask=mask, maxCorners=100, qualityLevel=0.01, minDistance=10)
+            if p0 is None or len(p0) < 6:
+                self._prev_gray = current_frame_gray
+                return 0.0, 0.0
+
+            p1, st, err = cv2.calcOpticalFlowPyrLK(self._prev_gray, current_frame_gray, p0, None)
+            self._prev_gray = current_frame_gray
+            if p1 is None or st is None:
+                return 0.0, 0.0
+
+            good_old = p0[st == 1]
+            good_new = p1[st == 1]
+            if len(good_new) < 6:
+                return 0.0, 0.0
+
+            # Compute median displacement of background points
+            shifts = good_new - good_old
+            dx = float(np.median(shifts[:, 0]))
+            dy = float(np.median(shifts[:, 1]))
+            return dx, dy
+        except Exception:
+            self._prev_gray = current_frame_gray
+            return 0.0, 0.0
 
     # ======================================================
     # Public API

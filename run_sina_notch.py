@@ -30,6 +30,10 @@ def main() -> None:
                         help="disable TTS in SINA")
     parser.add_argument("--headless", action="store_true",
                         help="run SINA without a visualisation window")
+    parser.add_argument("--webcam", default=None, metavar="INDEX_OR_URL",
+                        help="webcam device index or IP stream URL")
+    parser.add_argument("--provider", default=None,
+                        help="depth provider (mock, oak, monocular)")
     args, extra_args = parser.parse_known_args()
 
     root = Path(__file__).resolve().parent
@@ -50,7 +54,8 @@ def main() -> None:
     sina_cmd = [
         str(venv_py), "main.py",
         "--telemetry-port", str(args.telemetry_port),
-        "--scenario", args.scenario,
+        *(["--webcam", str(args.webcam)] if args.webcam is not None else ["--scenario", args.scenario]),
+        *(["--provider", str(args.provider)] if args.provider is not None else []),
         *(["--no-audio"] if args.no_audio else []),
         *(["--headless"] if args.headless else []),
         *extra_args,
