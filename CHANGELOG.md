@@ -4,6 +4,27 @@ All notable changes to the Smart Indoor Navigation Assistant (SINA) project will
 
 ---
 
+## - 2026-11-29 (Notch HUD frontend + loopback telemetry bridge)
+### Added
+- **`frontend/`** (29 files): Electron + React + TypeScript + Vite floating "dynamic notch" HUD — morphing capsule, liquid wake overlay, voice orb, waveform, click-through Electron shell, CSS token layer, and a built-in demo simulator so the UI runs with no backend at all.
+- **`app/telemetry_bridge.py`**: stdlib-only loopback HTTP server — `GET /telemetry` (Server-Sent Events, one JSON frame per `data:` line), `GET /health`, `POST /control`. `build_frame()` validates every field against the contract and raises `ValueError` rather than letting bad data reach the UI; each subscriber has a bounded queue that drops the oldest frame so `publish()` can never stall the pipeline.
+- **`app/telemetry.py`**: `TelemetryPublisher` maps one `FrameResult` to one telemetry frame (decision, reason, obstacles with fused distance and closing rate, depth coverage, provenance, latest announcement as `alert`) and owns the bridge. Controls from the UI are queued on the HTTP thread and applied on the pipeline thread at the start of the next frame — scenario switches, audio mute, and a logged no-op for `depth_provider`, which is fixed per process.
+- **`--telemetry-port PORT`**: opt-in flag, off by default, refuses `--replay`/`--video`/`--image-dir`/`--camera` because the frame contract is defined in terms of the five built-in scenarios.
+- **`SyntheticSource.switch_to(scenario)`**: swaps the playing scenario, folding the consumed frame index into the start timestamp so the clock never runs backwards under the MotionEstimator.
+- **`tests/test_telemetry_wiring.py`** (19 tests): frame mapping, region/distance edge cases, alert selection, mute and scenario controls, monotonic clock across a switch, HTTP stream/control/health, CLI validation, and one end-to-end headless run that serves frames and leaves the port closed on exit.
+- **`tests/test_telemetry_bridge.py`** (16 tests): wire contract, clamping, invalid-value rejection, SSE delivery, control validation and CORS preflight.
+- **`INTEGRATION.md`**: frame contract, control semantics, frontend connection behaviour and test coverage.
+
+### Changed
+- `README.md` and `commands.txt` document the optional notch HUD; `.gitignore` covers `frontend/node_modules/`, `frontend/dist/` and `frontend/dist-electron/`.
+- Offline suite total: **738 pytest checks** (16 subtests), up from 703.
+
+### Notes
+- The bridge binds `127.0.0.1` only, is standard library only, and is never started unless `--telemetry-port` is passed.
+- The Electron window and the browser preview were not reviewed in this environment (no display); the Python side is covered by tests and the frontend by `npm run typecheck` / `npm run build`.
+
+---
+
 ## - 2026-11-29 (Sprint D: Documentation, packaging & hygiene — hardware still parked)
 ### Added
 - **`README.md` rewritten** as the project's real documentation: overview, ASCII + Mermaid end-to-end architecture (FrameSource + DepthProvider -> Vision & Fusion -> TemporalNavigator & Risk -> Audio & HUD -> Evaluation), stage-responsibility table, offline quickstart (Windows PowerShell + bash), the 5 synthetic scenarios with their golden behaviour, a complete CLI flag table (incl. `--record`, `--export-dir`), HUD panel reference, recording/analyse/replay workflow, the calibration & measurement contract, hardware deployment guide and an explicit limitations section.

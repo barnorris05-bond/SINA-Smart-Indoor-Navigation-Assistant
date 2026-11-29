@@ -1,0 +1,91 @@
+/* SINA-specific additions on top of the reference notch.css / tokens.css */
+:root {
+  --sina-ok: #8fd3a8;
+  --sina-caution: #f0b65a;
+  --sina-warn: #f08a4b;
+  --sina-move: #69a7ff;
+  --sina-stop: #e0584f;
+  --sina-neutral: rgba(243, 235, 221, 0.55);
+}
+
+/* Decision pill (compact + full) */
+.sina-decision-pill {
+  display: inline-flex; align-items: center; padding: 4px 12px;
+  border-radius: 999px; font-size: 13px; font-weight: 700; letter-spacing: 0.02em;
+  border: 1px solid currentColor; background: rgba(0, 0, 0, 0.35);
+  transition: color 200ms var(--ease-out), background 200ms var(--ease-out);
+}
+.sina-decision-pill.compact { padding: 1px 8px; font-size: 11px; }
+.dec-CONTINUE { color: var(--sina-ok); }
+.dec-SLOW_DOWN { color: var(--sina-caution); }
+.dec-MOVE_LEFT, .dec-MOVE_RIGHT { color: var(--sina-move); }
+.dec-STOP { color: var(--sina-stop); background: rgba(224, 88, 79, 0.18); }
+.dec-NONE { color: var(--sina-neutral); }
+
+/* Provenance badges: must stay visible and unambiguous */
+.sina-prov {
+  font-size: 10px; font-weight: 700; letter-spacing: 0.08em;
+  padding: 3px 8px; border-radius: 6px; border: 1px solid;
+}
+.prov-MEASURED { color: var(--sina-ok); border-color: var(--sina-ok); }
+.prov-SIMULATED { color: var(--sina-move); border-color: var(--sina-move); }
+.prov-UNAVAILABLE { color: var(--sina-stop); border-color: var(--sina-stop); }
+.prov-STALE { color: var(--sina-caution); border-color: var(--sina-caution); }
+
+.sina-panel { gap: 12px; }
+.sina-head-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.sina-reason { margin: 6px 0 2px; font-size: 12px; color: var(--text-secondary); line-height: 1.35; }
+.sina-cov { font-size: 10px; color: var(--text-muted); }
+.sina-section-label {
+  font-size: 10px; text-transform: uppercase; letter-spacing: 0.1em;
+  color: var(--text-muted); margin-bottom: 6px;
+}
+.sina-empty { font-size: 11px; color: var(--text-muted); padding: 4px 0; }
+
+/* Region lanes */
+.sina-lanes { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.sina-lane {
+  display: flex; flex-direction: column; align-items: center; gap: 2px;
+  padding: 8px 4px; border-radius: 12px; border: 1px solid var(--border-subtle);
+  background: rgba(0, 0, 0, 0.3); transition: background 200ms, border-color 200ms;
+}
+.sina-lane-name { font-size: 10px; letter-spacing: 0.1em; color: var(--text-muted); }
+.sina-lane-dist { font-size: 15px; font-weight: 700; color: var(--text-primary); }
+.lane-ok { border-color: rgba(143, 211, 168, 0.35); }
+.lane-caution { border-color: var(--sina-caution); background: rgba(240, 182, 90, 0.1); }
+.lane-warn { border-color: var(--sina-warn); background: rgba(240, 138, 75, 0.14); }
+.lane-danger { border-color: var(--sina-stop); background: rgba(224, 88, 79, 0.22); }
+
+/* Obstacle rows */
+.sina-obstacles { display: flex; flex-direction: column; gap: 4px; }
+.sina-obstacle-row {
+  display: grid; grid-template-columns: 34px 1fr 62px 60px 64px; align-items: center;
+  gap: 6px; font-size: 11px; padding: 5px 8px; border-radius: 8px;
+  background: rgba(0, 0, 0, 0.25); color: var(--text-secondary);
+}
+.sina-obs-id { color: var(--text-muted); }
+.sina-obs-label { color: var(--text-primary); font-weight: 600; }
+.sina-obs-region { font-size: 9px; letter-spacing: 0.08em; color: var(--text-muted); }
+.sina-obs-dist { text-align: right; }
+.sina-obs-close { text-align: right; color: var(--text-muted); }
+.sina-obs-close.closing { color: var(--sina-caution); }
+
+/* Alert feed */
+.sina-alerts { display: flex; flex-direction: column; gap: 3px; min-height: 84px; }
+.sina-alert-row { display: flex; gap: 8px; font-size: 11px; line-height: 1.3; }
+.sina-alert-row > span:last-child { color: var(--text-secondary); }
+.sina-alert-time { color: var(--text-muted); font-variant-numeric: tabular-nums; flex-shrink: 0; }
+
+/* Context selection */
+.sina-context { display: flex; flex-direction: column; gap: 8px; }
+.sina-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.sina-chip {
+  font-size: 11px; padding: 5px 10px; border-radius: 999px; cursor: pointer;
+  color: var(--text-muted); background: rgba(0, 0, 0, 0.3);
+  border: 1px solid var(--border-subtle); text-transform: capitalize;
+  transition: all 180ms ease;
+}
+.sina-chip:hover { color: var(--text-primary); border-color: var(--border-highlight); }
+.sina-chip.active { color: var(--text-primary); border-color: var(--border-blue); background: var(--accent-blue-glow); }
+.sina-context-row { display: flex; align-items: center; gap: 8px; }
+.sina-muted { color: var(--sina-caution); }

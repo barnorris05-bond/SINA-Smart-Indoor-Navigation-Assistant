@@ -1,0 +1,99 @@
+// ---- Notch UI states (kept compatible with VoiceOrb / notch.css) ----
+// idle          : collapsed pill
+// activating    : wake morph (idle -> listening)
+// listening     : expanded, monitoring live/demo telemetry
+// emergency_stop: decision === STOP (auto-expands, red styling)
+export type NotchState = 'idle' | 'activating' | 'listening' | 'emergency_stop';
+
+// ---- SINA telemetry contract (mirrors app/telemetry_bridge.py) ----
+export type Decision = 'CONTINUE' | 'SLOW_DOWN' | 'MOVE_LEFT' | 'MOVE_RIGHT' | 'STOP';
+export type Provenance = 'MEASURED' | 'SIMULATED' | 'UNAVAILABLE' | 'STALE';
+export type Region = 'LEFT' | 'CENTER' | 'RIGHT';
+export type Scenario =
+  | 'approaching_person'
+  | 'corridor_clear'
+  | 'crossing_chair'
+  | 'mixed'
+  | 'static_hazards';
+export type DepthProvider = 'mock' | 'oak';
+
+export const SCENARIOS: Scenario[] = [
+  'approaching_person',
+  'corridor_clear',
+  'crossing_chair',
+  'mixed',
+  'static_hazards',
+];
+
+export interface Obstacle {
+  id: number | string;
+  label: string;
+  region: Region;
+  distance_m: number; // fused distance
+  closing_mps: number; // >0 means approaching
+}
+
+export interface TelemetryFrame {
+  seq: number;
+  ts: number; // unix seconds
+  scenario: Scenario;
+  depth_provider: DepthProvider;
+  provenance: Provenance; // never STALE from backend; STALE is derived client-side
+  decision: Decision;
+  reason: string;
+  coverage: number; // 0..1 valid-depth fraction
+  audio_muted: boolean;
+  obstacles: Obstacle[];
+  alert?: string | null; // text spoken (TTS) on this frame, if any
+}
+
+export interface Controls {
+  scenario: Scenario;
+  depth_provider: DepthProvider;
+  audio_muted: boolean;
+}
+
+export interface AlertEntry {
+  id: number;
+  ts: number;
+  text: string;
+  decision: Decision;
+}
+
+export type LinkMode = 'connecting' | 'live' | 'demo';
+
+export interface NotchDiagnostics {
+  state: NotchState;
+  linkMode: LinkMode;
+  endpoint: string;
+  reducedMotion: boolean;
+  lastSeq: number | null;
+  frameAgeMs: number | null;
+}
+
+// ---- Electron bridge (unchanged from reference) ----
+export interface DisplayBounds {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+export interface ElectronAPI {
+  resizeWindow: (width: number, height: number, animated?: boolean) => Promise<void>;
+  setIgnoreMouseEvents: (ignore: boolean, forward?: boolean) => Promise<void>;
+  enterContextSelectionMode: () => Promise<void>;
+  exitContextSelectionMode: () => Promise<void>;
+  enterWakeOverlay: () => Promise<void>;
+  exitWakeOverlay: () => Promise<void>;
+  closeApp: () => Promise<void>;
+  onStateTrigger: (callback: (action: string) => void) => () => void;
+  getDisplayBounds: () => Promise<DisplayBounds>;
+  openUrl: (url: string) => Promise<{ success: boolean; url?: string; error?: string }>;
+}
+
+declare global {
+  interface Window {
+    electronAPI?: ElectronAPI;
+  }
+}

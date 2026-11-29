@@ -54,6 +54,7 @@ class RunPlan:
     path: Optional[str] = None
     export_dir: Optional[str] = None
     record_path: Optional[str] = None
+    telemetry_port: int = 0      # 0 = notch-HUD telemetry off
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -108,6 +109,10 @@ def build_parser() -> argparse.ArgumentParser:
     o.add_argument("--export-dir", metavar="DIR", default=None,
                    help="write HUD-rendered frames to DIR as PNGs "
                         "(works with --headless; needs OpenCV)")
+    o.add_argument("--telemetry-port", type=int, metavar="PORT", default=0,
+                   help="serve the live notch HUD (frontend/) on "
+                        "http://127.0.0.1:PORT; 0 = off "
+                        "(built-in scenarios only)")
     o.add_argument("--no-audio", action="store_true",
                    help="log-only announcements (no speech engine needed)")
     o.add_argument("--quiet", action="store_true", help="suppress banner and reports")
@@ -121,6 +126,8 @@ def build_parser() -> argparse.ArgumentParser:
 def plan_run(args: argparse.Namespace) -> RunPlan:
     if args.max_frames is not None and args.max_frames <= 0:
         raise CliError("--max-frames must be a positive integer")
+    if args.telemetry_port and not 0 < args.telemetry_port <= 65535:
+        raise CliError("--telemetry-port must be between 1 and 65535 (0 = off)")
 
     scenario = None
     path = None
@@ -141,6 +148,10 @@ def plan_run(args: argparse.Namespace) -> RunPlan:
                        "with --scenario/--replay/--video/--image-dir")
     if args.loop and kind == "camera":
         raise CliError("--loop does not apply to the live camera")
+    if args.telemetry_port and (kind != "synthetic"
+                               or scenario.name not in scenario_names()):
+        raise CliError("--telemetry-port serves the notch HUD's built-in "
+                       "scenarios; use --scenario NAME (see --list-scenarios)")
 
     detector = args.detector
     if detector == "auto":
@@ -164,6 +175,7 @@ def plan_run(args: argparse.Namespace) -> RunPlan:
         headless=args.headless, scenario=scenario, path=path,
         export_dir=args.export_dir,
         record_path=args.record,
+        telemetry_port=args.telemetry_port,
     )
 
 
@@ -204,6 +216,7 @@ def execute(args: argparse.Namespace, plan: RunPlan) -> int:
     display: Display = NullDisplay()
     pipeline: Optional[SinaPipeline] = None
     recorder = None
+    publisher = None
     started = False
 
     source.open()
@@ -248,12 +261,33 @@ def execute(args: argparse.Namespace, plan: RunPlan) -> int:
         except RuntimeError as error:
             raise CliError(str(error)) from error
 
+        # Optional notch-HUD telemetry: loopback only, never on unless asked.
+        if plan.telemetry_port:
+            from app.telemetry import TelemetryPublisher
+            publisher = TelemetryPublisher(
+                scenario=plan.scenario.name, depth_provider=plan.provider,
+                provider=provider, audio=audio, source=source,
+                port=plan.telemetry_port)
+            publisher.start()
+
         if not args.quiet:
             print(_banner(plan, source, detector, provider, plan.audio_mode))
+            if publisher is not None:
+                print(f"telemetry: {publisher.url} | notch HUD: "
+                      f"cd frontend && npm run electron:dev")
         reporter = ChangeReporter() if (plan.headless and not args.quiet) else None
+
+        def observe(result) -> None:
+            """Per processed frame: publish telemetry, then report."""
+            if publisher is not None:
+                publisher.publish(result)
+            if reporter is not None:
+                reporter(result)
+
+        hook = observe if (publisher is not None or reporter is not None) else None
         try:
             stats = run_loop(source, pipeline, display=display,
-                             max_frames=args.max_frames, reporter=reporter,
+                             max_frames=args.max_frames, reporter=hook,
                              pace=not plan.headless)
         except KeyboardInterrupt:
             print("Interrupted.")
@@ -264,6 +298,8 @@ def execute(args: argparse.Namespace, plan: RunPlan) -> int:
                 print(recorder.summary())
         return 0
     finally:
+        if publisher is not None:
+            publisher.stop()
         if started and pipeline is not None:
             pipeline.stop()
         if recorder is not None:

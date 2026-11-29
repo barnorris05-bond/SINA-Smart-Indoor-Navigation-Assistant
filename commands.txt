@@ -62,3 +62,13 @@ python -m tests.hardware.probe_device_connection
 python -m tests.hardware.probe_depth_stream --preview
 python -m tests.hardware.probe_oak_stereo_diagnostic
 python main.py --provider oak --visualize             # MEASURED depth badges
+
+# ---------------------------------------------------------------
+# 7. Notch HUD frontend (optional: loopback telemetry + Electron pill)
+# ---------------------------------------------------------------
+python main.py --scenario mixed --headless --no-audio --telemetry-port 8765
+curl http://127.0.0.1:8765/health                         # {"ok": true}
+cd frontend && npm install                                # once
+cd frontend && npm run electron:dev                       # floating notch
+cd frontend && npm run dev                                # browser at :5173
+cd frontend && npm run typecheck && npm run build

@@ -223,6 +223,42 @@ layout can be reviewed without a display server.
 
 ---
 
+## The notch HUD frontend (`frontend/`, optional)
+
+`frontend/` is an Electron + React + TypeScript floating "dynamic notch" — a
+second HUD beside the OpenCV window, same run, same numbers, styled as a
+phone-style pill that expands on a hazard. It is optional: nothing starts
+unless you start it.
+
+```bash
+# 1) Python side: publish telemetry on loopback (built-in scenarios only)
+python main.py --scenario mixed --headless --no-audio --telemetry-port 8765
+
+# 2) frontend side (npm install once)
+cd frontend
+npm run dev             # browser preview at http://localhost:5173
+npm run electron:dev    # the floating notch window
+```
+
+`--telemetry-port PORT` serves one Server-Sent Events frame per processed
+frame (`GET /telemetry`, plus `/health` and `POST /control`). With no bridge
+answering, the UI runs its own demo simulator and switches to live on the
+first frame.
+
+Control patches from the UI are queued on the HTTP thread and applied on the
+pipeline thread at the start of the next frame:
+
+| Control | Effect |
+|---|---|
+| `scenario` | swaps the playing synthetic scenario (`SyntheticSource.switch_to` keeps timestamps monotonic) |
+| `audio_muted` | gates future announcements (`AudioManager.enabled`) until unmuted |
+| `depth_provider` | not switchable mid-run — logged and ignored; the frame keeps reporting the real provider |
+
+The flag refuses `--replay`, `--video`, `--image-dir` and `--camera`: the frame
+contract is defined in terms of the five built-in scenarios.
+
+---
+
 ## Recording and offline evaluation
 
 ```bash

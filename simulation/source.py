@@ -17,7 +17,7 @@ from typing import Dict, Optional, Tuple
 import numpy as np
 
 from camera.device import Frame, FrameSource, TruthObject
-from simulation.scenarios import Scenario
+from simulation.scenarios import Scenario, ScenarioError
 
 LABEL_COLORS_BGR: Dict[str, Tuple[int, int, int]] = {
     "person": (70, 70, 215),
@@ -98,6 +98,22 @@ class SyntheticSource(FrameSource):
     @property
     def fps(self) -> Optional[float]:
         return self.scenario.fps
+
+    def switch_to(self, scenario: Scenario) -> None:
+        """Swap the playing scenario without letting the clock run backwards.
+
+        The frame index consumed so far is folded into the start timestamp,
+        so the next frame's timestamp continues from the last one. The
+        MotionEstimator compares consecutive timestamps and must never see
+        time reverse. Rendering reads ``_index % num_frames``, so the new
+        scenario simply starts at its first frame.
+        """
+        if (scenario.width, scenario.height) != (self.scenario.width,
+                                                 self.scenario.height):
+            raise ScenarioError("cannot switch scenarios of different frame size")
+        self._t0 += self._index / self.scenario.fps
+        self.scenario = scenario
+        self._index = 0
 
     def open(self) -> None:
         self._base, self._base_depth = build_background(

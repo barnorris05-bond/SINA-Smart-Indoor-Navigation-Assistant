@@ -32,6 +32,10 @@ htmlcov/
 # Build
 build/
 dist/
+frontend/node_modules/
+frontend/dist/
+frontend/dist-electron/
+frontend/*.log
 *.egg-info/
 
 # Jupyter

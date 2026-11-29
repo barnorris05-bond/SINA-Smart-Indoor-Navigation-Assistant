@@ -1,0 +1,137 @@
+"""Offline tests for app/telemetry_bridge.py (loopback only, no hardware)."""
+import json
+import urllib.error
+import urllib.request
+
+import pytest
+
+from app.telemetry_bridge import (
+    TelemetryBridge,
+    build_frame,
+    validate_control_patch,
+)
+
+
+def _frame(**over):
+    base = dict(
+        seq=1, scenario="approaching_person", depth_provider="mock",
+        provenance="SIMULATED", decision="STOP", reason="person 0.9 m ahead",
+        coverage=0.93, audio_muted=False, alert="Stop.",
+        obstacles=[{"id": 1, "label": "person", "region": "CENTER",
+                    "distance_m": 0.9, "closing_mps": 0.4}],
+    )
+    base.update(over)
+    return build_frame(**base)
+
+
+@pytest.fixture()
+def bridge():
+    received = []
+    b = TelemetryBridge(port=0, on_control=received.append)
+    b.start()
+    b.received = received
+    yield b
+    b.stop()
+
+
+def _url(b, path):
+    return f"http://127.0.0.1:{b.port}{path}"
+
+
+def test_build_frame_shape_and_clamp():
+    f = _frame(coverage=1.7)
+    assert f["coverage"] == 1.0
+    assert f["obstacles"][0]["region"] == "CENTER"
+    assert set(f) == {"seq", "ts", "scenario", "depth_provider", "provenance",
+                      "decision", "reason", "coverage", "audio_muted", "obstacles", "alert"}
+
+
+@pytest.mark.parametrize("bad", [
+    dict(decision="HALT"), dict(provenance="STALE"), dict(scenario="nope"),
+    dict(depth_provider="lidar"),
+    dict(obstacles=[{"id": 1, "label": "x", "region": "UP", "distance_m": 1}]),
+])
+def test_build_frame_rejects_invalid(bad):
+    with pytest.raises(ValueError):
+        _frame(**bad)
+
+
+def test_control_validation():
+    assert validate_control_patch({"audio_muted": True}) == {"audio_muted": True}
+    for bad in ({"audio_muted": "yes"}, {"scenario": "x"}, {"volume": 3}, [1]):
+        with pytest.raises(ValueError):
+            validate_control_patch(bad)
+
+
+def test_health_and_404(bridge):
+    with urllib.request.urlopen(_url(bridge, "/health"), timeout=3) as r:
+        assert json.loads(r.read()) == {"ok": True}
+    with pytest.raises(urllib.error.HTTPError) as e:
+        urllib.request.urlopen(_url(bridge, "/nope"), timeout=3)
+    assert e.value.code == 404
+
+
+def test_sse_receives_published_frame_and_replays_last(bridge):
+    bridge.publish(_frame(seq=7))  # cached before any client connects
+    with urllib.request.urlopen(_url(bridge, "/telemetry"), timeout=5) as r:
+        assert r.headers["Content-Type"] == "text/event-stream"
+        assert r.headers["Access-Control-Allow-Origin"] == "*"
+        first = r.readline().decode()
+        assert first.startswith("data: ")
+        assert json.loads(first[6:])["seq"] == 7
+        r.readline()  # blank separator
+        bridge.publish(_frame(seq=8, decision="CONTINUE", alert=None))
+        second = r.readline().decode()
+        assert json.loads(second[6:])["seq"] == 8
+
+
+def test_publish_with_no_clients_does_not_block(bridge):
+    for i in range(500):
+        bridge.publish(_frame(seq=i))
+
+
+def test_slow_subscriber_drops_oldest():
+    b = TelemetryBridge(port=0, queue_size=3)
+    q = b._subscribe()
+    for i in range(10):
+        b.publish(_frame(seq=i))
+    seqs = []
+    while not q.empty():
+        seqs.append(json.loads(q.get_nowait())["seq"])
+    assert seqs == [7, 8, 9]
+
+
+def _post(b, body, raw=False):
+    data = body if raw else json.dumps(body).encode()
+    req = urllib.request.Request(_url(b, "/control"), data=data, method="POST",
+                                 headers={"Content-Type": "application/json"})
+    return urllib.request.urlopen(req, timeout=3)
+
+
+def test_control_post_updates_state_and_callback(bridge):
+    with _post(bridge, {"scenario": "mixed", "audio_muted": True}) as r:
+        body = json.loads(r.read())
+    assert body["scenario"] == "mixed" and body["audio_muted"] is True
+    assert bridge.get_controls() == body
+    assert bridge.received == [{"scenario": "mixed", "audio_muted": True}]
+
+
+@pytest.mark.parametrize("payload", [{"scenario": "bad"}, {"audio_muted": 1}])
+def test_control_post_rejects_bad_input(bridge, payload):
+    with pytest.raises(urllib.error.HTTPError) as e:
+        _post(bridge, payload)
+    assert e.value.code == 400
+    assert bridge.received == []
+
+
+def test_control_post_rejects_malformed_json(bridge):
+    with pytest.raises(urllib.error.HTTPError) as e:
+        _post(bridge, b"{not json", raw=True)
+    assert e.value.code == 400
+
+
+def test_cors_preflight(bridge):
+    req = urllib.request.Request(_url(bridge, "/control"), method="OPTIONS")
+    with urllib.request.urlopen(req, timeout=3) as r:
+        assert r.status == 204
+        assert "Content-Type" in r.headers["Access-Control-Allow-Headers"]

@@ -1,0 +1,115 @@
+import React from 'react';
+import type {
+  AlertEntry, Controls, Obstacle, NotchState, Provenance, Region, TelemetryFrame,
+} from '../types/notch';
+import { VoiceOrb } from './VoiceOrb';
+import { Waveform } from './Waveform';
+import { ContextSelection } from './ContextSelection';
+import { DecisionPill, ProvenanceBadge } from './StateIndicator';
+
+interface Props {
+  state: NotchState;
+  frame: TelemetryFrame | null;
+  provenance: Provenance | null;
+  controls: Controls;
+  onControlChange: (patch: Partial<Controls>) => void;
+  live: boolean;
+  alerts: AlertEntry[];
+  speaking: boolean;
+  waveform: number[];
+  volume: number;
+  reducedMotion: boolean;
+}
+
+const REGIONS: Region[] = ['LEFT', 'CENTER', 'RIGHT'];
+
+function danger(d: number | null): string {
+  if (d === null) return 'none';
+  if (d < 1.0) return 'danger';
+  if (d < 2.0) return 'warn';
+  if (d < 3.0) return 'caution';
+  return 'ok';
+}
+
+const fmtTime = (ts: number) =>
+  new Date(ts * 1000).toLocaleTimeString([], { hour12: false });
+
+export const ExpandedPanel: React.FC<Props> = ({
+  state, frame, provenance, controls, onControlChange, live, alerts,
+  speaking, waveform, volume, reducedMotion,
+}) => {
+  const obstacles: Obstacle[] = frame?.obstacles ?? [];
+  const nearestByRegion = (r: Region): number | null => {
+    const ds = obstacles.filter((o) => o.region === r).map((o) => o.distance_m);
+    return ds.length ? Math.min(...ds) : null;
+  };
+  const sorted = [...obstacles].sort((a, b) => a.distance_m - b.distance_m).slice(0, 4);
+
+  return (
+    <div className="expanded-content-wrapper sina-panel">
+      <div className="orb-row">
+        <div className="voice-orb-container">
+          <VoiceOrb state={state} volume={volume} isAudioReactive={speaking} reducedMotion={reducedMotion} />
+        </div>
+        <div className="voice-status-column">
+          <div className="sina-head-row">
+            <DecisionPill decision={frame?.decision ?? null} />
+            <ProvenanceBadge provenance={provenance} />
+          </div>
+          <p className="sina-reason">{frame ? frame.reason : 'Waiting for telemetry...'}</p>
+          {frame && (
+            <span className="sina-cov">depth coverage {Math.round(frame.coverage * 100)}%</span>
+          )}
+        </div>
+      </div>
+
+      <Waveform waveform={waveform} isListening={speaking} reducedMotion={reducedMotion} />
+
+      <div className="sina-lanes">
+        {REGIONS.map((r) => {
+          const d = nearestByRegion(r);
+          return (
+            <div key={r} className={`sina-lane lane-${danger(d)}`}>
+              <span className="sina-lane-name">{r}</span>
+              <span className="sina-lane-dist">{d === null ? '-' : `${d.toFixed(1)} m`}</span>
+            </div>
+          );
+        })}
+      </div>
+
+      <div className="sina-obstacles">
+        {sorted.length === 0 ? (
+          <div className="sina-empty">No tracked obstacles</div>
+        ) : (
+          sorted.map((o) => (
+            <div key={o.id} className="sina-obstacle-row">
+              <span className="sina-obs-id">#{o.id}</span>
+              <span className="sina-obs-label">{o.label}</span>
+              <span className="sina-obs-region">{o.region}</span>
+              <span className="sina-obs-dist">{o.distance_m.toFixed(2)} m</span>
+              <span className={`sina-obs-close ${o.closing_mps > 0.05 ? 'closing' : ''}`}>
+                {o.closing_mps > 0.05 ? `${o.closing_mps.toFixed(2)} m/s` : 'static'}
+              </span>
+            </div>
+          ))
+        )}
+      </div>
+
+      <div className="sina-alerts" aria-live="polite">
+        <div className="sina-section-label">Spoken alerts</div>
+        {alerts.length === 0 ? (
+          <div className="sina-empty">{controls.audio_muted ? 'Audio muted' : 'No alerts yet'}</div>
+        ) : (
+          alerts.slice(0, 4).map((a) => (
+            <div key={a.id} className={`sina-alert-row dec-${a.decision}`}>
+              <span className="sina-alert-time">{fmtTime(a.ts)}</span>
+              <span>{a.text}</span>
+            </div>
+          ))
+        )}
+      </div>
+
+      <ContextSelection controls={controls} onChange={onControlChange} live={live} />
+    </div>
+  );
+};
