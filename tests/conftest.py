@@ -46,6 +46,8 @@ COLLECTABLE = {
     "test_audio_backends.py",
     "test_app_pipeline.py",
     "test_cli.py",
+    # Sprint B (HUD rendering)
+    "test_gui_hud.py",
     "test_repo_hygiene.py",
 }
 

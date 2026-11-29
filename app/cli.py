@@ -23,7 +23,7 @@ import time
 from dataclasses import dataclass
 from typing import List, Optional
 
-from app.display import Display, NullDisplay
+from app.display import (Display, ImageExportDisplay, NullDisplay)
 from app.pipeline import FrameClock, SinaPipeline
 from app.runner import ChangeReporter, run_loop
 from audio.audio_manager import build_audio_manager
@@ -52,6 +52,7 @@ class RunPlan:
     headless: bool
     scenario: Optional[Scenario] = None
     path: Optional[str] = None
+    export_dir: Optional[str] = None
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -100,6 +101,9 @@ def build_parser() -> argparse.ArgumentParser:
                    help="no window; print decision changes and a run summary")
     w.add_argument("--visualize", action="store_true",
                    help="show the live window (default unless --headless)")
+    o.add_argument("--export-dir", metavar="DIR", default=None,
+                   help="write HUD-rendered frames to DIR as PNGs "
+                        "(works with --headless; needs OpenCV)")
     o.add_argument("--no-audio", action="store_true",
                    help="log-only announcements (no speech engine needed)")
     o.add_argument("--quiet", action="store_true", help="suppress banner and reports")
@@ -154,6 +158,7 @@ def plan_run(args: argparse.Namespace) -> RunPlan:
         provider=args.provider, source_kind=kind, detector=detector,
         mock_mode=mock_mode, audio_mode="console" if args.no_audio else "tts",
         headless=args.headless, scenario=scenario, path=path,
+        export_dir=args.export_dir,
     )
 
 
@@ -211,6 +216,21 @@ def execute(args: argparse.Namespace, plan: RunPlan) -> int:
                 display = OpenCvDisplay()
             except RuntimeError as error:
                 raise CliError(str(error)) from error
+        elif plan.export_dir:
+            try:
+                display = ImageExportDisplay(plan.export_dir)
+            except RuntimeError as error:
+                raise CliError(str(error)) from error
+
+        # Run-level facts the per-frame HUD cannot infer by itself.
+        from app.display import HudContext
+        display.configure(HudContext(
+            provider_name=plan.provider,
+            source_name=source.name,
+            nominal_fps=source.fps,
+            provider=provider,
+            audio=audio,
+        ))
 
         try:
             pipeline.start()
