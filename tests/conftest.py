@@ -40,6 +40,13 @@ COLLECTABLE = {
     "test_synthetic_calibration_campaign.py",
     "test_measurement_contract.py",
     "test_pipeline_mock_e2e.py",
+    # Sprint A (frame sources, synthetic scenes, audio backends, app/CLI)
+    "test_sprint4_logic.py",
+    "test_frame_sources.py",
+    "test_audio_backends.py",
+    "test_app_pipeline.py",
+    "test_cli.py",
+    "test_repo_hygiene.py",
 }
 
 

@@ -4,6 +4,33 @@ All notable changes to the Smart Indoor Navigation Assistant (SINA) project will
 
 ---
 
+## - 2026-11-28 (Sprint A: Core Pipeline & CLI polish — hardware still parked)
+### Added
+- **`main.py` is now a thin CLI** over `app/` (`app/cli.py`, `app/pipeline.py`, `app/runner.py`, `app/display.py`). Flags: `--provider mock|oak`, `--scenario NAME` / `--replay FILE.json` / `--video PATH` / `--image-dir DIR` / `--camera`, `--list-scenarios`, `--detector auto|yolo|truth|none`, `--weights`, `--mock-mode`, `--headless` / `--visualize`, `--no-audio`, `--loop`, `--max-frames`, `--quiet`. Default run is fully offline (synthetic scenario + mock depth); hardware is only touched with `--camera` or `--provider oak`. Exit code 2 + one-line error for bad input (no tracebacks).
+- **`SinaPipeline`** (`app/pipeline.py`): the per-frame chain extracted from `main.py` (same component order as `evaluation/replay.py`), unit-testable and source-agnostic.
+- **`FrameSource` abstraction** in `camera/device.py` (formerly a 0-byte stub): `OakFrameSource` (lazy DepthAI), `VideoFileSource`, `ImageDirSource` (lazy OpenCV, natural filename order, deterministic timestamps), plus `SyntheticSource`. Importing the module never imports DepthAI/OpenCV.
+- **Synthetic scene generator** (`simulation/`): deterministic, NumPy-only scenarios (`corridor_clear`, `approaching_person`, `crossing_chair`, `static_hazards`, `mixed`) with moving boxes, a perspective depth gradient, approaching hazards and JSON scenario files. `TruthDetector` / `NullDetector` stand in for YOLO; `SyntheticDepthProvider` measures the synthetic depth map through the real `depth/validity.measure_region` and is always SIMULATED.
+- **Audio backends** (`audio/backends.py`): `Pyttsx3Backend` (SAPI5) and log-only `ConsoleBackend`; `Speaker` falls back to log-only automatically when no TTS engine can be opened; `build_audio_manager("tts"|"console"|"off")`; `AudioManager.recent` / `announcement_count` for HUD alert logs.
+- **`depth.provider_factory.build_provider()`**: explicit provider construction (the mock <-> OAK swap point); existing config-driven functions unchanged.
+- **`CameraManager(enable_stereo=None)`**: stereo gate can be set per instance (config default unchanged), so `--provider oak` needs no config edit.
+- **Tests (+79, all hardware-free):** `test_frame_sources`, `test_app_pipeline`, `test_cli`, `test_audio_backends`, `test_repo_hygiene`, `test_sprint4_logic`.
+
+### Changed
+- `vision/yolo_detector.py`: Ultralytics imported lazily; weights resolved against the project root (then `models/`), not the cwd; overridable with `--weights`.
+- The old "camera failed -> loop over black frames" fallback in `main.py` is removed; a failed OAK start is now an explicit error (exit 2).
+- `camera/pipeline_builder.py`, `camera/stereo_pipeline.py` moved to `camera/legacy/` (only the hardware probe scripts use them; `tests/test_depth_only.py` import updated).
+- `test_sprint4_logic.py` moved from the repo root to `tests/`, converted to assertions, and fixed for Python 3.10 (nested same-quote f-strings).
+
+### Removed
+- `camera/pipeline.py` (0-byte, unreferenced).
+
+### Notes
+- `--record` and recorded-session replay are Sprint C; `--replay` in Sprint A loads a synthetic scenario JSON.
+- The live window is a minimal overlay (boxes, regions, FPS, action/reason, provenance counts); the full HUD is Sprint B.
+- NOT VALIDATED: the OpenCV window, video/image decoding with real OpenCV, YOLO inference and real pyttsx3 speech were not exercised in the development sandbox (no OpenCV/PyTorch/TTS installed); they are covered only through fakes. Hardware untouched.
+
+---
+
 ## - 2026-09-14 (Phase 12: Physical Measurement Contract & Calibration Readiness — hardware parked)
 ### Added
 - **`calibration/contract.py`** — the measured-observation contract: `check_observation()` issues explicit VALID / STALE / UNAVAILABLE / INVALID verdicts with reasons (finite + strictly positive distance; six-value provenance taxonomy; UNAVAILABLE/STALE labels can never carry a value; finite non-negative timestamp; future timestamps INVALID; staleness window default mirroring `MEASUREMENT_STALE_S`); `calibration_eligibility()` gates fit input to usable-value + independent-ground-truth pairs with per-record exclusion reasons; `accept_dataset()` separates INVALID-AUDIT-STATE (overlap / unknown provenance / unfrozen protocol → `DatasetAcceptanceError`) from INVALID-FOR-FIT (stale / unavailable / missing truth / invalid numerics → reported, never silently dropped) with an optional EXPERIMENT-TARGET coverage gate; `provenance_invariant_report()` machine-checks invariants A–G; `software_calibration_readiness()` exercises the ten software capabilities in-memory and reports the two gates explicitly separate (SOFTWARE readiness PASS ≠ hardware validation).

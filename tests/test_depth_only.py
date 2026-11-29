@@ -9,7 +9,7 @@ import cv2
 import depthai as dai
 
 sys.path.insert(0, os.path.abspath("."))
-from camera.stereo_pipeline import StereoPipelineBuilder
+from camera.legacy.stereo_pipeline import StereoPipelineBuilder
 
 def main():
     frame_count = 0

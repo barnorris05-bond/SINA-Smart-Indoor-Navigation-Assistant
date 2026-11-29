@@ -64,10 +64,17 @@ class CameraManager:
     with the OAK-D Lite using official DepthAI v3 API.
     """
 
-    def __init__(self) -> None:
+    def __init__(self, enable_stereo: Optional[bool] = None) -> None:
         """
         Initialize the Camera Manager.
+
+        enable_stereo overrides config.camera.ENABLE_STEREO_HARDWARE for
+        this instance (used by `main.py --provider oak`). None keeps the
+        config default, so existing callers are unchanged.
         """
+        self._enable_stereo: bool = (
+            ENABLE_STEREO_HARDWARE if enable_stereo is None else bool(enable_stereo)
+        )
         # Camera state
         self.status: str = STATUS_DISCONNECTED
         self.depth_status: str = DEPTH_DISABLED
@@ -198,12 +205,12 @@ class CameraManager:
         the previously unstable stereo pipeline is never started. Depth
         stays DEPTH_DISABLED and RGB-only operation is the norm.
         """
-        if not ENABLE_STEREO_HARDWARE:
+        if not self._enable_stereo:
             self.depth_status = DEPTH_DISABLED
             self.depth_stream = None
             self.stereo_node = None
             self.log("Stereo depth: DISABLED by config "
-                     "(ENABLE_STEREO_HARDWARE=False; mock-depth mode)")
+                     "(stereo gate off; mock-depth mode)")
             return
 
         self._build_stereo_branch()

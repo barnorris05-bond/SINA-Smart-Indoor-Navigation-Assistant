@@ -64,3 +64,46 @@ def create_distance_fusion(camera_manager=None) -> DistanceFusion:
     """Convenience: provider + fusion configured from config files."""
     provider = get_depth_provider(camera_manager)
     return DistanceFusion(provider)
+
+
+# ==========================================================
+# Explicit (CLI-driven) construction — no config-flag pairing
+# ==========================================================
+
+PROVIDER_KINDS = ("mock", "oak")
+MOCK_MODES = ("scenario", "bbox", "depthmap")
+
+
+def build_provider(
+    kind: str = "mock",
+    *,
+    camera_manager=None,
+    mock_mode: Optional[str] = None,
+    clock=None,
+) -> DepthProvider:
+    """
+    Build a DepthProvider from explicit arguments (used by main.py's
+    --provider flag). This is the swap point between SIMULATED and
+    MEASURED depth: everything downstream depends only on DepthProvider.
+
+    kind="mock"  mock_mode "scenario"|"bbox" -> MockDepthProvider,
+                 "depthmap" -> SyntheticDepthProvider (synthetic frames only),
+                 None -> config/mock_depth.MOCK_MODE
+    kind="oak"   OakStereoDepthProvider; requires a started camera manager
+                 whose stereo branch was enabled (OakFrameSource(enable_stereo=True))
+    """
+    import time as _time
+    clock = clock or _time.time
+    if kind == "mock":
+        if mock_mode == "depthmap":
+            from simulation.stubs import SyntheticDepthProvider  # lazy
+            return SyntheticDepthProvider(clock=clock)
+        if mock_mode not in (None, "scenario", "bbox"):
+            raise ValueError(f"unknown mock mode {mock_mode!r}; expected {MOCK_MODES}")
+        return MockDepthProvider(mode=mock_mode, clock=clock)
+    if kind == "oak":
+        if camera_manager is None:
+            raise ValueError("provider 'oak' requires a started camera manager")
+        from depth.oak_provider import OakStereoDepthProvider  # lazy
+        return OakStereoDepthProvider(camera_manager)
+    raise ValueError(f"unknown provider {kind!r}; expected one of {PROVIDER_KINDS}")

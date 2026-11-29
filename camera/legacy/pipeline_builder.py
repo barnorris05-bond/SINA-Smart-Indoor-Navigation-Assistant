@@ -1,5 +1,5 @@
 """
-pipeline_builder.py
+camera/legacy/pipeline_builder.py
 
 Responsible for constructing all
 DepthAI processing pipelines.

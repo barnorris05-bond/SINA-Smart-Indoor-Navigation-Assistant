@@ -1,0 +1,252 @@
+"""
+app/cli.py
+
+Command-line front end for SINA. Hardware is NEVER touched unless asked
+for explicitly (--camera or --provider oak); the default run is a fully
+offline synthetic scenario with the mock depth stack.
+
+Examples
+    python main.py --headless --no-audio                    # offline smoke run
+    python main.py --scenario approaching_person            # window + speech
+    python main.py --video corridor.mp4 --weights yolo11n.pt
+    python main.py --image-dir frames/ --headless --no-audio
+    python main.py --replay my_scene.json --headless
+    python main.py --camera                                 # live OAK RGB, mock depth
+    python main.py --provider oak                           # live OAK RGB + stereo depth
+
+Exit codes: 0 success, 2 usage/input/startup error.
+"""
+
+import argparse
+import sys
+import time
+from dataclasses import dataclass
+from typing import List, Optional
+
+from app.display import Display, NullDisplay
+from app.pipeline import FrameClock, SinaPipeline
+from app.runner import ChangeReporter, run_loop
+from audio.audio_manager import build_audio_manager
+from camera.device import (FrameSource, FrameSourceError, ImageDirSource,
+                           OakFrameSource, VideoFileSource)
+from depth.provider_factory import MOCK_MODES, PROVIDER_KINDS, build_provider
+from simulation.scenarios import (DEFAULT_SCENARIO, Scenario, ScenarioError,
+                                  get_scenario, load_scenario, scenario_names)
+from simulation.source import SyntheticSource
+from simulation.stubs import NullDetector, TruthDetector
+from vision.object_detector import ObjectDetector
+from vision.yolo_detector import DEFAULT_WEIGHTS, YOLODetector
+
+
+class CliError(Exception):
+    """User-facing usage error (printed as one line, exit code 2)."""
+
+
+@dataclass
+class RunPlan:
+    provider: str
+    source_kind: str            # synthetic | video | images | camera
+    detector: str               # yolo | truth | none
+    mock_mode: Optional[str]    # None -> config default
+    audio_mode: str             # tts | console
+    headless: bool
+    scenario: Optional[Scenario] = None
+    path: Optional[str] = None
+
+
+def build_parser() -> argparse.ArgumentParser:
+    p = argparse.ArgumentParser(
+        prog="main.py",
+        description="SINA - Smart Indoor Navigation Assistant. Runs offline "
+                    "(synthetic/recorded input + mock depth) by default; live "
+                    "OAK-D hardware only with --camera or --provider oak.",
+    )
+    p.add_argument("--provider", choices=PROVIDER_KINDS, default="mock",
+                   help="depth provider: mock = SIMULATED distances (default); "
+                        "oak = MEASURED OAK-D stereo (needs USB 3.x)")
+    src = p.add_argument_group("input source (pick one; default: --scenario %s)"
+                               % DEFAULT_SCENARIO)
+    g = src.add_mutually_exclusive_group()
+    g.add_argument("--scenario", metavar="NAME",
+                   help="built-in synthetic scenario (see --list-scenarios)")
+    g.add_argument("--replay", metavar="FILE.json",
+                   help="synthetic scenario defined in a JSON file")
+    g.add_argument("--video", metavar="PATH", help="video file (needs OpenCV)")
+    g.add_argument("--image-dir", metavar="DIR",
+                   help="directory of images, natural filename order (needs OpenCV)")
+    g.add_argument("--camera", action="store_true",
+                   help="live OAK-D RGB (implied by --provider oak)")
+    p.add_argument("--list-scenarios", action="store_true",
+                   help="list built-in scenarios and exit")
+    p.add_argument("--loop", action="store_true",
+                   help="restart finite sources at the end (use --max-frames to stop)")
+    p.add_argument("--max-frames", type=int, metavar="N", default=None,
+                   help="stop after N frames")
+
+    d = p.add_argument_group("detection / depth")
+    d.add_argument("--detector", choices=("auto", "yolo", "truth", "none"),
+                   default="auto",
+                   help="auto = truth for synthetic input, yolo otherwise")
+    d.add_argument("--weights", metavar="PATH", default=DEFAULT_WEIGHTS,
+                   help="YOLO weights; relative paths resolve against the project "
+                        "root (default: %(default)s)")
+    d.add_argument("--mock-mode", choices=("auto",) + MOCK_MODES, default="auto",
+                   help="mock depth strategy; auto = depthmap for synthetic input, "
+                        "config/mock_depth.py default otherwise")
+
+    o = p.add_argument_group("output")
+    w = o.add_mutually_exclusive_group()
+    w.add_argument("--headless", action="store_true",
+                   help="no window; print decision changes and a run summary")
+    w.add_argument("--visualize", action="store_true",
+                   help="show the live window (default unless --headless)")
+    o.add_argument("--no-audio", action="store_true",
+                   help="log-only announcements (no speech engine needed)")
+    o.add_argument("--quiet", action="store_true", help="suppress banner and reports")
+    return p
+
+
+# ----------------------------------------------------------
+# Validation (pure: no hardware, no I/O)
+# ----------------------------------------------------------
+
+def plan_run(args: argparse.Namespace) -> RunPlan:
+    if args.max_frames is not None and args.max_frames <= 0:
+        raise CliError("--max-frames must be a positive integer")
+
+    scenario = None
+    path = None
+    if args.camera or (args.provider == "oak" and not (
+            args.scenario or args.replay or args.video or args.image_dir)):
+        kind = "camera"
+    elif args.video:
+        kind, path = "video", args.video
+    elif args.image_dir:
+        kind, path = "images", args.image_dir
+    elif args.replay:
+        kind, scenario = "synthetic", load_scenario(args.replay)
+    else:
+        kind, scenario = "synthetic", get_scenario(args.scenario or DEFAULT_SCENARIO)
+
+    if args.provider == "oak" and kind != "camera":
+        raise CliError("--provider oak needs the live camera; it cannot be combined "
+                       "with --scenario/--replay/--video/--image-dir")
+    if args.loop and kind == "camera":
+        raise CliError("--loop does not apply to the live camera")
+
+    detector = args.detector
+    if detector == "auto":
+        detector = "truth" if kind == "synthetic" else "yolo"
+    if detector == "truth" and kind != "synthetic":
+        raise CliError("--detector truth only works with synthetic input "
+                       "(--scenario/--replay); use --detector yolo")
+
+    mock_mode = None if args.mock_mode == "auto" else args.mock_mode
+    if args.provider == "oak" and mock_mode is not None:
+        raise CliError("--mock-mode cannot be used with --provider oak")
+    if args.mock_mode == "auto" and kind == "synthetic":
+        mock_mode = "depthmap"
+    if mock_mode == "depthmap" and kind != "synthetic":
+        raise CliError("--mock-mode depthmap needs synthetic input "
+                       "(use scenario or bbox for video/images/camera)")
+
+    return RunPlan(
+        provider=args.provider, source_kind=kind, detector=detector,
+        mock_mode=mock_mode, audio_mode="console" if args.no_audio else "tts",
+        headless=args.headless, scenario=scenario, path=path,
+    )
+
+
+# ----------------------------------------------------------
+# Assembly
+# ----------------------------------------------------------
+
+def make_source(plan: RunPlan, loop: bool) -> FrameSource:
+    if plan.source_kind == "synthetic":
+        return SyntheticSource(plan.scenario, loop=loop)
+    if plan.source_kind == "video":
+        return VideoFileSource(plan.path, loop=loop)
+    if plan.source_kind == "images":
+        return ImageDirSource(plan.path, loop=loop)
+    return OakFrameSource(enable_stereo=(plan.provider == "oak"))
+
+
+def make_detector(plan: RunPlan, weights: str) -> ObjectDetector:
+    if plan.detector == "truth":
+        return TruthDetector()
+    if plan.detector == "none":
+        return NullDetector()
+    return YOLODetector(weights)
+
+
+def _banner(plan: RunPlan, source: FrameSource, detector: ObjectDetector,
+            provider, audio_mode: str) -> str:
+    sim = " (SIMULATED distances - not real measurements)" \
+        if plan.provider == "mock" else " (MEASURED stereo)"
+    return (f"SINA | source={source.name} | detector={type(detector).__name__} | "
+            f"depth={provider.name}{sim} | audio={audio_mode} | "
+            f"{'headless' if plan.headless else 'window (q/Esc quits)'}")
+
+
+def execute(args: argparse.Namespace, plan: RunPlan) -> int:
+    source = make_source(plan, args.loop)
+    clock = time.time if source.is_live else FrameClock()
+    display: Display = NullDisplay()
+    pipeline: Optional[SinaPipeline] = None
+    started = False
+
+    source.open()
+    try:
+        provider = build_provider(
+            plan.provider,
+            camera_manager=getattr(source, "camera_manager", None),
+            mock_mode=plan.mock_mode, clock=clock)
+        detector = make_detector(plan, args.weights)
+        audio = build_audio_manager(plan.audio_mode, clock=clock)
+        pipeline = SinaPipeline(detector, provider, audio, clock=clock)
+
+        if not plan.headless:
+            from app.display import OpenCvDisplay
+            try:
+                display = OpenCvDisplay()
+            except RuntimeError as error:
+                raise CliError(str(error)) from error
+
+        try:
+            pipeline.start()
+            started = True
+        except RuntimeError as error:
+            raise CliError(str(error)) from error
+
+        if not args.quiet:
+            print(_banner(plan, source, detector, provider, plan.audio_mode))
+        reporter = ChangeReporter() if (plan.headless and not args.quiet) else None
+        try:
+            stats = run_loop(source, pipeline, display=display,
+                             max_frames=args.max_frames, reporter=reporter,
+                             pace=not plan.headless)
+        except KeyboardInterrupt:
+            print("Interrupted.")
+            return 0
+        if not args.quiet:
+            print(stats.format())
+        return 0
+    finally:
+        if started and pipeline is not None:
+            pipeline.stop()
+        display.close()
+        source.close()
+
+
+def main(argv: Optional[List[str]] = None) -> int:
+    parser = build_parser()
+    args = parser.parse_args(argv)
+    if args.list_scenarios:
+        for name in scenario_names():
+            print(f"{name:20s} {get_scenario(name).description}")
+        return 0
+    try:
+        return execute(args, plan_run(args))
+    except (CliError, FrameSourceError, ScenarioError) as error:
+        print(f"error: {error}", file=sys.stderr)
+        return 2

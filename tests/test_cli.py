@@ -1,0 +1,234 @@
+"""
+tests/test_cli.py
+
+CLI parsing/validation, offline end-to-end runs through main(), weights
+resolution, provider factory, and the lazy-import guarantees that keep
+mock/replay runs independent of DepthAI / OpenCV / PyTorch / pyttsx3.
+"""
+
+import contextlib
+import io
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import textwrap
+import unittest
+from pathlib import Path
+from unittest import mock
+
+from app.cli import CliError, build_parser, main, plan_run
+from camera.device import OakFrameSource
+from depth.provider_factory import build_provider
+from simulation.scenarios import get_scenario, save_scenario
+from vision.yolo_detector import PROJECT_ROOT, resolve_weights
+
+REPO = Path(__file__).resolve().parent.parent
+
+
+def plan(*argv):
+    return plan_run(build_parser().parse_args(list(argv)))
+
+
+def run_main(*argv):
+    out, err = io.StringIO(), io.StringIO()
+    with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+        code = main(list(argv))
+    return code, out.getvalue(), err.getvalue()
+
+
+class TestPlanValidation(unittest.TestCase):
+    def test_default_is_offline_synthetic_mock_with_truth_detector(self):
+        p = plan()
+        self.assertEqual((p.provider, p.source_kind, p.detector, p.mock_mode),
+                         ("mock", "synthetic", "truth", "depthmap"))
+        self.assertEqual(p.scenario.name, "mixed")          # never touches hardware
+        self.assertEqual(p.audio_mode, "tts")
+
+    def test_no_audio_selects_log_only(self):
+        self.assertEqual(plan("--no-audio").audio_mode, "console")
+
+    def test_video_and_image_dir_default_to_yolo_and_config_mock_mode(self):
+        for flag in ("--video", "--image-dir"):
+            p = plan(flag, "x")
+            self.assertEqual((p.detector, p.mock_mode), ("yolo", None))
+
+    def test_camera_with_mock_depth(self):
+        p = plan("--camera")
+        self.assertEqual((p.source_kind, p.provider, p.detector), ("camera", "mock", "yolo"))
+
+    def test_provider_oak_implies_camera(self):
+        p = plan("--provider", "oak")
+        self.assertEqual((p.source_kind, p.provider), ("camera", "oak"))
+
+    def test_invalid_combinations(self):
+        bad = [
+            ["--provider", "oak", "--video", "v.mp4"],
+            ["--provider", "oak", "--scenario", "mixed"],
+            ["--provider", "oak", "--mock-mode", "bbox"],
+            ["--video", "v.mp4", "--detector", "truth"],
+            ["--video", "v.mp4", "--mock-mode", "depthmap"],
+            ["--camera", "--loop"],
+            ["--max-frames", "0"],
+        ]
+        for argv in bad:
+            with self.assertRaises(CliError, msg=str(argv)):
+                plan(*argv)
+
+    def test_argparse_rejects_conflicting_flags(self):
+        for argv in (["--headless", "--visualize"],
+                     ["--video", "a", "--image-dir", "b"],
+                     ["--scenario", "mixed", "--replay", "x.json"]):
+            with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as cm:
+                build_parser().parse_args(argv)
+            self.assertEqual(cm.exception.code, 2)
+
+
+class TestMain(unittest.TestCase):
+    def test_list_scenarios(self):
+        code, out, _ = run_main("--list-scenarios")
+        self.assertEqual(code, 0)
+        self.assertIn("approaching_person", out)
+
+    def test_headless_offline_run_end_to_end(self):
+        code, out, _ = run_main("--scenario", "approaching_person",
+                                "--headless", "--no-audio")
+        self.assertEqual(code, 0)
+        self.assertIn("SIMULATED", out)
+        self.assertIn("STOP", out)
+        self.assertIn("Run summary: 90 frames", out)
+        self.assertIn("distance provenance: SIMULATED=90", out)
+
+    def test_max_frames_and_quiet(self):
+        code, out, _ = run_main("--headless", "--no-audio", "--max-frames", "5", "--quiet")
+        self.assertEqual(code, 0)
+        self.assertEqual(out.strip(), "")
+
+    def test_replay_json_file(self):
+        with tempfile.TemporaryDirectory() as d:
+            p = Path(d) / "scene.json"
+            save_scenario(get_scenario("crossing_chair"), p)
+            code, out, _ = run_main("--replay", str(p), "--headless", "--no-audio")
+        self.assertEqual(code, 0)
+        self.assertIn("Run summary: 75 frames", out)
+
+    def test_replay_bad_file_is_a_clean_error(self):
+        with tempfile.TemporaryDirectory() as d:
+            p = Path(d) / "bad.json"
+            p.write_text(json.dumps({"num_frames": 5, "tracks": [{"label": "x"}]}))
+            code, _, err = run_main("--replay", str(p), "--headless", "--no-audio")
+        self.assertEqual(code, 2)
+        self.assertTrue(err.startswith("error:"))
+        self.assertNotIn("Traceback", err)
+
+    def test_unknown_scenario_and_missing_inputs_exit_2(self):
+        for argv in (["--scenario", "nope"], ["--video", "/no/file.mp4"],
+                     ["--image-dir", "/no/dir"], ["--replay", "/no/x.json"]):
+            code, _, err = run_main(*argv, "--headless", "--no-audio")
+            self.assertEqual(code, 2, msg=str(argv))
+            self.assertIn("error:", err)
+
+    def test_window_without_opencv_is_a_clean_error(self):
+        with mock.patch.dict(sys.modules, {"cv2": None}):
+            code, _, err = run_main("--no-audio", "--max-frames", "2")
+        self.assertEqual(code, 2)
+        self.assertIn("--headless", err)
+
+    def test_oak_without_depthai_fails_cleanly_not_with_black_frames(self):
+        with mock.patch.dict(sys.modules, {"camera.camera_manager": None}):
+            code, _, err = run_main("--provider", "oak", "--headless", "--no-audio")
+        self.assertEqual(code, 2)
+        self.assertIn("DepthAI", err)
+
+    def test_yolo_without_ultralytics_fails_cleanly(self):
+        with tempfile.TemporaryDirectory() as d, \
+                mock.patch.dict(sys.modules, {"ultralytics": None, "cv2": None}):
+            code, _, err = run_main("--image-dir", d, "--detector", "yolo",
+                                    "--headless", "--no-audio")
+        self.assertEqual(code, 2)          # empty dir / no cv2 -> source error first
+        self.assertIn("error:", err)
+
+
+class TestProviderFactory(unittest.TestCase):
+    def test_mock_modes(self):
+        self.assertEqual(build_provider("mock", mock_mode="scenario").name, "mock_scenario")
+        self.assertEqual(build_provider("mock", mock_mode="bbox").name, "mock_bbox")
+        self.assertEqual(build_provider("mock", mock_mode="depthmap").name,
+                         "synthetic_depthmap")
+        self.assertTrue(build_provider("mock").name)       # config default
+
+    def test_errors(self):
+        for kw in ({"kind": "nope"}, {"kind": "oak"}, {"kind": "mock", "mock_mode": "x"}):
+            with self.assertRaises(ValueError, msg=str(kw)):
+                build_provider(**kw)
+
+    def test_oak_provider_is_measured_and_built_from_camera_manager(self):
+        class FakeCam:
+            def get_depth_frame(self): return None
+            def get_depth_health(self): return {}
+            def is_depth_available(self): return False
+        p = build_provider("oak", camera_manager=FakeCam())
+        self.assertEqual(p.name, "oak_stereo")
+        self.assertEqual(p.PROVENANCE.value, "MEASURED")
+
+
+class TestWeightsResolution(unittest.TestCase):
+    def test_default_resolves_against_project_root_not_cwd(self):
+        old = os.getcwd()
+        with tempfile.TemporaryDirectory() as d:
+            os.chdir(d)
+            try:
+                got = resolve_weights("yolo11n.pt")
+            finally:
+                os.chdir(old)
+        self.assertEqual(Path(got), (PROJECT_ROOT / "yolo11n.pt").resolve())
+
+    def test_absolute_and_models_dir_and_fallback(self):
+        with tempfile.TemporaryDirectory() as d:
+            w = Path(d) / "custom.pt"
+            w.write_bytes(b"x")
+            self.assertEqual(resolve_weights(str(w)), str(w))
+        models = PROJECT_ROOT / "models"
+        probe = models / "_probe_weights.pt"
+        probe.write_bytes(b"x")
+        try:
+            self.assertEqual(Path(resolve_weights("_probe_weights.pt")), probe.resolve())
+        finally:
+            probe.unlink()
+        self.assertEqual(resolve_weights("missing_model.pt"), "missing_model.pt")
+
+    def test_cli_default_weights_flag(self):
+        self.assertEqual(build_parser().parse_args([]).weights, "yolo11n.pt")
+        self.assertEqual(build_parser().parse_args(["--weights", "a.pt"]).weights, "a.pt")
+
+
+class TestLazyImports(unittest.TestCase):
+    """Run in a fresh interpreter so other tests cannot mask an import."""
+
+    def test_offline_run_imports_no_heavy_or_hardware_modules(self):
+        code = textwrap.dedent("""
+            import sys, io, contextlib
+            from app.cli import main
+            with contextlib.redirect_stdout(io.StringIO()):
+                rc = main(["--scenario", "mixed", "--headless", "--no-audio", "--quiet"])
+            bad = [m for m in ("depthai", "cv2", "ultralytics", "torch", "pyttsx3")
+                   if m in sys.modules]
+            print("RC", rc, "BAD", bad)
+        """)
+        proc = subprocess.run([sys.executable, "-c", code], cwd=REPO,
+                              capture_output=True, text=True, timeout=60)
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertIn("RC 0 BAD []", proc.stdout)
+
+    def test_importing_main_and_frame_sources_is_dependency_free(self):
+        code = ("import sys, main, camera.device, vision.yolo_detector, "
+                "depth.provider_factory\n"
+                "print([m for m in ('depthai','cv2','ultralytics','torch') if m in sys.modules])")
+        proc = subprocess.run([sys.executable, "-c", code], cwd=REPO,
+                              capture_output=True, text=True, timeout=60)
+        self.assertEqual(proc.stdout.strip(), "[]", proc.stderr)
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)

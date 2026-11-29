@@ -1,5 +1,5 @@
 """
-camera/stereo_pipeline.py
+camera/legacy/stereo_pipeline.py
 Minimal stereo depth pipeline for debugging.
 """
 
