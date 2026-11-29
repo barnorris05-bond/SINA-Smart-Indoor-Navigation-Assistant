@@ -1,67 +1,59 @@
 """
 tests/conftest.py
 
-Pytest collection policy.
+Automatic test discovery policy (Sprint C).
 
-tests/ mixes two kinds of scripts:
+`pytest.ini` owns collection: testpaths, `-m "not hardware"`, and the
+marker registration. This file adds the one guarantee a declarative
+option cannot express - hardware probes are never even IMPORTED.
 
-1. HARDWARE-FREE logic suites (pytest-safe):
-     test_audio_logic.py
-     test_depth_validity.py
-     test_mock_depth_stack.py
-     test_pipeline_mock_e2e.py
+Why that matters: every script in tests/hardware/ does `import depthai`,
+builds a DepthAI pipeline, opens dai.Device() or flips
+ENABLE_STEREO_HARDWARE at module import time. Collection imports the
+module first and applies `-m "not hardware"` afterwards, so a marker
+filter alone would already have touched the device. Collection is
+therefore refused outright for that directory.
 
-2. MANUAL HARDWARE probes (test_*.py names, but they build DepthAI
-   pipelines / open devices at import time — and test_depth_stream.py
-   flips ENABLE_STEREO_HARDWARE=True on import). A plain `pytest` must
-   NEVER collect these: they would crash CI-style runs, and worse,
-   silently start the previously unstable stereo pipeline.
+Run a probe deliberately, as a module:
 
-Run hardware probes deliberately and individually, e.g.:
-    ./.venv/Scripts/python.exe tests/test_depth_stream.py --preview
+    ./.venv/Scripts/python.exe -m tests.hardware.probe_depth_stream --preview
+
+The same naming rule keeps `python -m unittest discover -s tests -t .`
+safe offline: probes are named probe_*.py, which matches neither
+unittest's `test*.py` pattern nor pytest's default python_files.
 """
 
-import os
+import pytest
 
-# Only these files are collected by `pytest` / `python -m pytest -q`.
-COLLECTABLE = {
-    "test_audio_logic.py",
-    "test_depth_validity.py",
-    "test_mock_depth_stack.py",
-    "test_object_tracker.py",
-    "test_motion_estimator.py",
-    "test_risk_estimator.py",
-    "test_temporal_navigator.py",
-    "test_oak_provider.py",
-    "test_evaluation_infra.py",
-    "test_evaluation_analysis.py",
-    "test_calibration_framework.py",
-    "test_capture_protocol.py",
-    "test_synthetic_calibration_campaign.py",
-    "test_measurement_contract.py",
-    "test_pipeline_mock_e2e.py",
-    # Sprint A (frame sources, synthetic scenes, audio backends, app/CLI)
-    "test_sprint4_logic.py",
-    "test_frame_sources.py",
-    "test_audio_backends.py",
-    "test_app_pipeline.py",
-    "test_cli.py",
-    # Sprint B (HUD rendering)
-    "test_gui_hud.py",
-    "test_repo_hygiene.py",
-}
+HARDWARE_DIR = "hardware"
+
+
+def pytest_configure(config):
+    config.addinivalue_line(
+        "markers",
+        "hardware: needs the physical OAK-D over USB 3.x; never run offline",
+    )
+
+
+def _is_hardware(path) -> bool:
+    parts = str(path).replace("\\", "/").split("/")
+    return HARDWARE_DIR in parts
 
 
 def pytest_ignore_collect(collection_path, config):
-    """
-    Allow-list policy: collect ONLY the hardware-free suites.
-
-    This directory contains hardware probes matching both `test_*.py`
-    and `*_test.py` pytest patterns (e.g. simple_device_test.py opens
-    dai.Device() at import), so anything not explicitly listed is
-    ignored.
-    """
-    name = os.path.basename(str(collection_path))
-    if name.endswith(".py") and name not in COLLECTABLE and name != "conftest.py":
+    """Refuse to import anything under tests/hardware/ during collection."""
+    if _is_hardware(collection_path):
         return True
     return None
+
+
+def pytest_collection_modifyitems(config, items):
+    """
+    Belt and braces: mark collected items that live in tests/hardware/.
+
+    Unreachable while pytest_ignore_collect works, but keeps the marker
+    honest if a future config re-enables collection there.
+    """
+    for item in items:
+        if _is_hardware(getattr(item, "path", "")):
+            item.add_marker(pytest.mark.hardware)

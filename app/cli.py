@@ -53,6 +53,7 @@ class RunPlan:
     scenario: Optional[Scenario] = None
     path: Optional[str] = None
     export_dir: Optional[str] = None
+    record_path: Optional[str] = None
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -101,6 +102,9 @@ def build_parser() -> argparse.ArgumentParser:
                    help="no window; print decision changes and a run summary")
     w.add_argument("--visualize", action="store_true",
                    help="show the live window (default unless --headless)")
+    o.add_argument("--record", metavar="PATH.jsonl", default=None,
+                   help="write measurement records to PATH.jsonl and the "
+                        "frame trace to PATH.events.jsonl")
     o.add_argument("--export-dir", metavar="DIR", default=None,
                    help="write HUD-rendered frames to DIR as PNGs "
                         "(works with --headless; needs OpenCV)")
@@ -159,6 +163,7 @@ def plan_run(args: argparse.Namespace) -> RunPlan:
         mock_mode=mock_mode, audio_mode="console" if args.no_audio else "tts",
         headless=args.headless, scenario=scenario, path=path,
         export_dir=args.export_dir,
+        record_path=args.record,
     )
 
 
@@ -198,6 +203,7 @@ def execute(args: argparse.Namespace, plan: RunPlan) -> int:
     clock = time.time if source.is_live else FrameClock()
     display: Display = NullDisplay()
     pipeline: Optional[SinaPipeline] = None
+    recorder = None
     started = False
 
     source.open()
@@ -208,7 +214,11 @@ def execute(args: argparse.Namespace, plan: RunPlan) -> int:
             mock_mode=plan.mock_mode, clock=clock)
         detector = make_detector(plan, args.weights)
         audio = build_audio_manager(plan.audio_mode, clock=clock)
-        pipeline = SinaPipeline(detector, provider, audio, clock=clock)
+        if plan.record_path:
+            from app.recording import open_session
+            recorder = open_session(plan.record_path, source.name)
+        pipeline = SinaPipeline(detector, provider, audio, clock=clock,
+                                recorder=recorder)
 
         if not plan.headless:
             from app.display import OpenCvDisplay
@@ -250,10 +260,14 @@ def execute(args: argparse.Namespace, plan: RunPlan) -> int:
             return 0
         if not args.quiet:
             print(stats.format())
+            if recorder is not None:
+                print(recorder.summary())
         return 0
     finally:
         if started and pipeline is not None:
             pipeline.stop()
+        if recorder is not None:
+            recorder.close()
         display.close()
         source.close()
 

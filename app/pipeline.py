@@ -60,11 +60,15 @@ class SinaPipeline:
         provider: DepthProvider,
         audio: AudioManager,
         clock=time.time,
+        recorder=None,
     ) -> None:
         self.detector = detector
         self.provider = provider
         self.audio = audio
         self.clock = clock
+        # Optional session recorder (app/recording.py, --record PATH).
+        # Duck-typed: capture(frame_id, timestamp, detections, decision).
+        self.recorder = recorder
 
         self.manager = DetectionManager()
         self.tracker = ObjectTracker()
@@ -108,6 +112,10 @@ class SinaPipeline:
         detections = self.risk.update(detections)
         decision = self.navigator.decide(detections)
         self.audio.update(decision)
+
+        if self.recorder is not None:
+            self.recorder.capture(frame.index, frame.timestamp,
+                                  detections, decision)
 
         new = self.audio.announcement_count - before
         announcements = list(self.audio.recent)[-new:] if new > 0 else []

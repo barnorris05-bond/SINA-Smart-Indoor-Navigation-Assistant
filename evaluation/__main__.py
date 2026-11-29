@@ -25,6 +25,7 @@ import sys
 from typing import List, Optional
 
 from evaluation.analysis import DatasetError, load_jsonl_records
+from simulation.scenarios import scenario_names
 from evaluation.reporting import (
     ROLES,
     analyze_dataset,
@@ -85,7 +86,27 @@ def main(argv: Optional[List[str]] = None) -> int:
     p_analyze.add_argument("--csv", default=None,
                            help="write CSV summary to this path")
 
+    p_replay = sub.add_parser(
+        "replay",
+        help="deterministically replay a recorded session or a scenario")
+    p_replay.add_argument(
+        "--input", default=None,
+        help="recorded events JSONL (the PATH.events.jsonl written by "
+             "--record)")
+    p_replay.add_argument(
+        "--scenario", default=None, choices=scenario_names(),
+        help="built-in synthetic scenario, re-run through the real "
+             "pipeline for comparison")
+    p_replay.add_argument("--max-frames", type=int, default=None,
+                          help="stop after N frames")
+    p_replay.add_argument("--quiet", action="store_true",
+                          help="print the summary only, not every change")
+
     args = parser.parse_args(argv)
+
+    if args.command == "replay":
+        from evaluation.replay_cli import main_replay
+        return main_replay(args)
 
     try:
         records = load_jsonl_records(args.records)
