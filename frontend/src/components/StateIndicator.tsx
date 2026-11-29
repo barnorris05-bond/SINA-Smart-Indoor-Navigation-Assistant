@@ -94,6 +94,16 @@ export const StateIndicator: React.FC<DiagnosticsBarProps> = ({
             ? 'Streaming frames from the SINA Python pipeline.'
             : 'Simulated telemetry. Start SINA with --telemetry-port 8765 for live data.'}
         </div>
+        {typeof window !== 'undefined' && !!window.electronAPI && (
+          <button
+            className="micro-pill-btn"
+            style={{ marginTop: '8px', width: '100%', justifyContent: 'center' }}
+            onClick={() => window.electronAPI?.closeApp()}
+            title="Quit SINA Notch"
+          >
+            Quit
+          </button>
+        )}
       </div>
     )}
   </div>

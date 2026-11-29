@@ -13,6 +13,30 @@ how confident that decision is and where its numbers came from.
 
 ---
 
+## Quick Start
+
+The fastest way to run SINA with the floating notch HUD in one command:
+
+```powershell
+# Windows PowerShell — starts SINA + Electron notch together
+python run_sina_notch.py
+```
+
+```bash
+# bash / zsh
+python run_sina_notch.py
+```
+
+This starts SINA with telemetry on port 8765, waits 1.5 s for the bridge to come up,
+then opens the Electron notch window. Press Ctrl+C to shut down both.
+
+Options: `--scenario NAME`, `--port PORT`, `--no-audio`, `--headless`.
+Any extra flags are forwarded to SINA (e.g. `--max-frames 60`).
+
+For manual step-by-step setup, see [commands.txt](commands.txt).
+
+---
+
 ## Why this design
 
 Two rules shape the whole codebase:

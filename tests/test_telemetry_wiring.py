@@ -223,8 +223,6 @@ def test_telemetry_port_is_planned():
 @pytest.mark.parametrize("argv", [
     ("--telemetry-port", "-1"),
     ("--telemetry-port", "70000"),
-    ("--telemetry-port", "8765", "--video", "clip.mp4"),
-    ("--telemetry-port", "8765", "--camera"),
 ])
 def test_telemetry_port_rejects_unsupported_runs(argv):
     with pytest.raises(CliError):

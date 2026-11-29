@@ -72,3 +72,13 @@ cd frontend && npm install                                # once
 cd frontend && npm run electron:dev                       # floating notch
 cd frontend && npm run dev                                # browser at :5173
 cd frontend && npm run typecheck && npm run build
+
+# ---------------------------------------------------------------
+# 8. One-command launcher (SINA + notch frontend together)
+# ---------------------------------------------------------------
+# Starts SINA with telemetry on :8765, waits 1.5 s, then starts Electron.
+# Ctrl+C shuts both down.
+python run_sina_notch.py                                 # defaults: approaching_person, port 8765
+python run_sina_notch.py --scenario mixed --no-audio
+python run_sina_notch.py --port 8791 --headless          # headless SINA, Electron notch
+python run_sina_notch.py --video corridor.mp4            # external source (needs yolo weights)

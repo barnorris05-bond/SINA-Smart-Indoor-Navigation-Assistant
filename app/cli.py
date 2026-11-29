@@ -112,7 +112,7 @@ def build_parser() -> argparse.ArgumentParser:
     o.add_argument("--telemetry-port", type=int, metavar="PORT", default=0,
                    help="serve the live notch HUD (frontend/) on "
                         "http://127.0.0.1:PORT; 0 = off "
-                        "(built-in scenarios only)")
+                        "(works with all input sources)")
     o.add_argument("--no-audio", action="store_true",
                    help="log-only announcements (no speech engine needed)")
     o.add_argument("--quiet", action="store_true", help="suppress banner and reports")
@@ -148,10 +148,6 @@ def plan_run(args: argparse.Namespace) -> RunPlan:
                        "with --scenario/--replay/--video/--image-dir")
     if args.loop and kind == "camera":
         raise CliError("--loop does not apply to the live camera")
-    if args.telemetry_port and (kind != "synthetic"
-                               or scenario.name not in scenario_names()):
-        raise CliError("--telemetry-port serves the notch HUD's built-in "
-                       "scenarios; use --scenario NAME (see --list-scenarios)")
 
     detector = args.detector
     if detector == "auto":
@@ -264,10 +260,22 @@ def execute(args: argparse.Namespace, plan: RunPlan) -> int:
         # Optional notch-HUD telemetry: loopback only, never on unless asked.
         if plan.telemetry_port:
             from app.telemetry import TelemetryPublisher
+            if plan.source_kind == 'synthetic':
+                _tp_scenario = plan.scenario.name
+                _tp_source_label = None
+            else:
+                from app.telemetry_bridge import EXTERNAL_SOURCE_LABEL
+                _tp_scenario = EXTERNAL_SOURCE_LABEL
+                _tp_source_label = source.name
             publisher = TelemetryPublisher(
-                scenario=plan.scenario.name, depth_provider=plan.provider,
-                provider=provider, audio=audio, source=source,
-                port=plan.telemetry_port)
+                scenario=_tp_scenario,
+                source_label=_tp_source_label,
+                depth_provider=plan.provider,
+                provider=provider,
+                audio=audio,
+                source=source,
+                port=plan.telemetry_port,
+            )
             publisher.start()
 
         if not args.quiet:

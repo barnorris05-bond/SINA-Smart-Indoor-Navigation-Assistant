@@ -38,7 +38,9 @@ SCENARIOS = (
     "crossing_chair",
     "mixed",
     "static_hazards",
+    "__external__",
 )
+EXTERNAL_SOURCE_LABEL = "__external__"
 DEPTH_PROVIDERS = ("mock", "oak")
 
 KEEPALIVE_S = 10.0
@@ -58,6 +60,7 @@ def build_frame(
     obstacles: Iterable[Dict[str, Any]] = (),
     alert: Optional[str] = None,
     ts: Optional[float] = None,
+    source_label: Optional[str] = None,
 ) -> Dict[str, Any]:
     """Validate and assemble one telemetry frame (the schema the frontend expects)."""
     if scenario not in SCENARIOS:
@@ -83,7 +86,7 @@ def build_frame(
             }
         )
 
-    return {
+    frame: Dict[str, Any] = {
         "seq": int(seq),
         "ts": float(time.time() if ts is None else ts),
         "scenario": scenario,
@@ -96,6 +99,9 @@ def build_frame(
         "obstacles": obs,
         "alert": alert or None,
     }
+    if source_label is not None:
+        frame["source_label"] = source_label
+    return frame
 
 
 def validate_control_patch(patch: Any) -> Dict[str, Any]:

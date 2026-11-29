@@ -14,7 +14,8 @@ export type Scenario =
   | 'corridor_clear'
   | 'crossing_chair'
   | 'mixed'
-  | 'static_hazards';
+  | 'static_hazards'
+  | '__external__';
 export type DepthProvider = 'mock' | 'oak';
 
 export const SCENARIOS: Scenario[] = [
@@ -45,6 +46,7 @@ export interface TelemetryFrame {
   audio_muted: boolean;
   obstacles: Obstacle[];
   alert?: string | null; // text spoken (TTS) on this frame, if any
+  source_label?: string | null; // set when scenario === '__external__'
 }
 
 export interface Controls {

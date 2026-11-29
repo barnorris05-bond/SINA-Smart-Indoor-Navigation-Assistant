@@ -20,7 +20,7 @@ import threading
 from typing import Any, Dict, List, Optional
 
 from app.pipeline import FrameResult
-from app.telemetry_bridge import TelemetryBridge, build_frame
+from app.telemetry_bridge import EXTERNAL_SOURCE_LABEL, TelemetryBridge, build_frame
 from simulation.scenarios import get_scenario
 from utils.logger import logger
 
@@ -61,9 +61,15 @@ class TelemetryPublisher:
         audio=None,
         source=None,
         host: str = "127.0.0.1",
+        source_label: Optional[str] = None,
     ) -> None:
         self.host = host
-        self.scenario = scenario
+        if source_label is not None:
+            self.scenario = EXTERNAL_SOURCE_LABEL
+            self._source_label: Optional[str] = source_label
+        else:
+            self.scenario = scenario
+            self._source_label = None
         self.depth_provider = depth_provider
         self._provider = provider
         self._audio = audio
@@ -72,12 +78,13 @@ class TelemetryPublisher:
         self._pending: Dict[str, Any] = {}
         self.last_frame: Optional[Dict[str, Any]] = None
         self.frames_published = 0
+        _initial_scenario = EXTERNAL_SOURCE_LABEL if self._source_label is not None else scenario
         self._bridge = TelemetryBridge(
             host=host,
             port=port,
             on_control=self.on_control,
             initial_controls={
-                "scenario": scenario,
+                "scenario": _initial_scenario,
                 "depth_provider": depth_provider,
                 "audio_muted": self.audio_muted,
             },
@@ -131,6 +138,9 @@ class TelemetryPublisher:
 
     def switch_scenario(self, name: str) -> None:
         """Swap the playing synthetic scenario (built-in scenarios only)."""
+        if self.scenario == EXTERNAL_SOURCE_LABEL:
+            logger.info("Telemetry | scenario switching is not available for external sources")
+            return
         scenario = get_scenario(name)
         self.scenario = scenario.name
         if self._source is not None and hasattr(self._source, "switch_to"):
@@ -157,6 +167,7 @@ class TelemetryPublisher:
             audio_muted=self.audio_muted,
             obstacles=self._obstacles(result),
             alert=self._alert(result),
+            source_label=self._source_label,
         )
         self.last_frame = frame
         self.frames_published += 1

@@ -2,6 +2,7 @@
 import json
 import urllib.error
 import urllib.request
+from unittest.mock import MagicMock
 
 import pytest
 
@@ -135,3 +136,80 @@ def test_cors_preflight(bridge):
     with urllib.request.urlopen(req, timeout=3) as r:
         assert r.status == 204
         assert "Content-Type" in r.headers["Access-Control-Allow-Headers"]
+
+
+# ---------------------------------------------------------------------------
+# Task 1 / Task 4 — external source support
+# ---------------------------------------------------------------------------
+
+def test_external_source_scenario_accepted():
+    f = build_frame(
+        seq=1, scenario='__external__', depth_provider='mock',
+        provenance='SIMULATED', decision='CONTINUE', reason='',
+        coverage=1.0, audio_muted=False,
+    )
+    assert f['scenario'] == '__external__'
+
+
+def test_external_source_label_in_frame():
+    f = build_frame(
+        seq=1, scenario='__external__', depth_provider='mock',
+        provenance='SIMULATED', decision='CONTINUE', reason='',
+        coverage=1.0, audio_muted=False,
+        source_label='my_video.mp4',
+    )
+    assert f['source_label'] == 'my_video.mp4'
+
+
+def test_external_source_label_absent_when_not_passed():
+    f = build_frame(
+        seq=1, scenario='approaching_person', depth_provider='mock',
+        provenance='SIMULATED', decision='CONTINUE', reason='',
+        coverage=1.0, audio_muted=False,
+    )
+    assert 'source_label' not in f
+
+
+def test_switch_scenario_noop_on_external():
+    from app.telemetry import TelemetryPublisher
+    mock_source = MagicMock()
+    mock_source.name = 'video.mp4'
+    pub = TelemetryPublisher(
+        scenario='__external__',
+        source_label='video.mp4',
+        depth_provider='mock',
+        port=0,
+        source=mock_source,
+    )
+    pub.on_control({'scenario': 'mixed'})
+    pub.apply_pending()
+    mock_source.switch_to.assert_not_called()
+
+
+def test_plan_run_allows_telemetry_with_video():
+    import argparse
+    from app.cli import plan_run, CliError
+    args = argparse.Namespace(
+        provider='mock',
+        scenario=None,
+        replay=None,
+        video='foo.mp4',
+        image_dir=None,
+        camera=False,
+        telemetry_port=8765,
+        headless=True,
+        visualize=False,
+        no_audio=True,
+        detector='auto',
+        weights='yolo11n.pt',
+        mock_mode='auto',
+        loop=False,
+        max_frames=None,
+        record=None,
+        export_dir=None,
+        quiet=False,
+    )
+    # Should not raise CliError
+    plan = plan_run(args)
+    assert plan.telemetry_port == 8765
+    assert plan.source_kind == 'video'

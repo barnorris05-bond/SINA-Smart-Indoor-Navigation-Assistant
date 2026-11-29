@@ -33,6 +33,8 @@ function scenarioObstacles(scenario: Controls['scenario'], t: number): Obstacle[
         { id: 4, label: 'box', region: 'RIGHT', distance_m: 3.5, closing_mps: 0 },
       ];
     }
+    default:
+      return [];
   }
 }
 

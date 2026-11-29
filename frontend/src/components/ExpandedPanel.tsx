@@ -19,6 +19,8 @@ interface Props {
   waveform: number[];
   volume: number;
   reducedMotion: boolean;
+  isExternalSource: boolean;
+  sourceLabel?: string | null;
 }
 
 const REGIONS: Region[] = ['LEFT', 'CENTER', 'RIGHT'];
@@ -36,7 +38,7 @@ const fmtTime = (ts: number) =>
 
 export const ExpandedPanel: React.FC<Props> = ({
   state, frame, provenance, controls, onControlChange, live, alerts,
-  speaking, waveform, volume, reducedMotion,
+  speaking, waveform, volume, reducedMotion, isExternalSource, sourceLabel,
 }) => {
   const obstacles: Obstacle[] = frame?.obstacles ?? [];
   const nearestByRegion = (r: Region): number | null => {
@@ -109,7 +111,7 @@ export const ExpandedPanel: React.FC<Props> = ({
         )}
       </div>
 
-      <ContextSelection controls={controls} onChange={onControlChange} live={live} />
+      <ContextSelection controls={controls} onChange={onControlChange} live={live} isExternalSource={isExternalSource} sourceLabel={sourceLabel} />
     </div>
   );
 };

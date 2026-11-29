@@ -13,7 +13,7 @@ import './styles/notch.css';
 import './styles/sina.css';
 
 export const App: React.FC = () => {
-  const { mode, frame, provenance, alerts, controls, setControl, frameAgeMs } = useBackendTelemetry();
+  const { mode, frame, provenance, alerts, controls, setControl, frameAgeMs, isExternalSource } = useBackendTelemetry();
   const decision = frame?.decision ?? null;
   const { state, diagnosticOpen, setDiagnosticOpen, toggle, collapse } = useNotchState(decision);
   const reducedMotion = useReducedMotion();
@@ -30,15 +30,27 @@ export const App: React.FC = () => {
     window.electronAPI?.exitWakeOverlay().catch(() => {});
   }, []);
 
+  const isExpanded = state !== 'idle' && !isWakingUp;
+
   // Resize the native window to match the UI state.
   useEffect(() => {
     if (!window.electronAPI || isWakingUp) return;
     if (state === 'idle') {
       window.electronAPI.resizeWindow(224, 48, !reducedMotion);
     } else {
-      window.electronAPI.resizeWindow(440, diagnosticOpen ? 700 : 600, !reducedMotion);
+      window.electronAPI.resizeWindow(440, diagnosticOpen ? 800 : 640, !reducedMotion);
     }
   }, [state, diagnosticOpen, reducedMotion, isWakingUp]);
+
+  // Click-through: pass events to windows below when collapsed; capture them when expanded.
+  useEffect(() => {
+    if (!window.electronAPI || isWakingUp) return;
+    if (!isExpanded) {
+      window.electronAPI.setIgnoreMouseEvents(true, true).catch(() => {});
+    } else {
+      window.electronAPI.setIgnoreMouseEvents(false).catch(() => {});
+    }
+  }, [isExpanded, isWakingUp]);
 
   // Global hotkey from the Electron main process.
   useEffect(() => {
@@ -59,8 +71,6 @@ export const App: React.FC = () => {
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [collapse, setControl, controls.audio_muted, state]);
-
-  const isExpanded = state !== 'idle' && !isWakingUp;
 
   const diagnostics: NotchDiagnostics = {
     state,
@@ -101,6 +111,8 @@ export const App: React.FC = () => {
               waveform={waveform}
               volume={volume}
               reducedMotion={reducedMotion}
+              isExternalSource={isExternalSource}
+              sourceLabel={frame?.source_label}
             />
             <div style={{ padding: '0 18px 14px 18px' }}>
               <StateIndicator

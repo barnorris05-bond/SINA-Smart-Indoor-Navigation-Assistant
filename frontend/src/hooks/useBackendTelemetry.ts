@@ -122,5 +122,7 @@ export function useBackendTelemetry() {
     [mode, frame, controls],
   );
 
-  return { mode, frame, provenance, alerts, controls: effectiveControls, setControl, frameAgeMs };
+  const isExternalSource = frame?.scenario === '__external__';
+
+  return { mode, frame, provenance, alerts, controls: effectiveControls, setControl, frameAgeMs, isExternalSource };
 }
