@@ -56,6 +56,17 @@ def _fits(state: HudState, min_width: int, min_height: int) -> bool:
     return state.width >= min_width and state.height >= min_height
 
 
+def _scene_top(state: HudState) -> int:
+    """
+    First frame row the banner does not own.
+
+    The banner is drawn first and stays on top, so scene overlays are
+    kept below this line: a box or label plate that drifted into the
+    top strip would otherwise have its text painted over.
+    """
+    return _banner_height(state) + 3
+
+
 # ------------------------------------------------------------------
 # 1. navigation region lanes
 # ------------------------------------------------------------------
@@ -106,10 +117,17 @@ def _object_lines(obj: HudObject) -> List[str]:
 def draw_objects(img, state: HudState, cv2) -> None:
     """Risk-coloured boxes with id, distance, closing rate, provenance."""
     height, width = img.shape[:2]
+    top = _scene_top(state)
     for obj in state.objects:
         x1, y1, x2, y2 = theme.clamp_box(obj.bbox, width, height)
         if x2 <= x1 or y2 <= y1:
             continue
+
+        # Crop to the visible scene instead of drawing under the banner:
+        # an obstacle reaching into the top strip still gets a marker.
+        y1 = max(y1, top)
+        if y2 <= y1:
+            y2 = min(height, y1 + 2)
 
         color = theme.risk_color(obj.tier)
         cv2.rectangle(img, (x1, y1), (x2, y2), color, 2)
@@ -127,14 +145,16 @@ def draw_objects(img, state: HudState, cv2) -> None:
         widest = max([_text_width(line, cv2, scale) for line in lines]
                      + [_text_width(badge, cv2, 0.38)])
         plate_w = min(width - 2, widest + 2 * pad)
-        plate_h = line_h * len(lines) + 17
+        plate_h = line_h * len(lines) + 20
 
         px1 = max(0, min(x1, width - plate_w))
         py1 = y1 - plate_h - 3
-        if py1 < 0:                      # box near the top: draw inside
-            py1 = min(y1 + 3, max(0, height - plate_h))
+        if py1 < top:                    # no room above: draw inside
+            py1 = max(y1 + 3, top)
+        # Keep the plate on the frame and out of the banner strip.
+        py1 = max(top, min(py1, height - plate_h - 1))
         theme.blend(img, (px1, py1, px1 + plate_w, py1 + plate_h),
-                    theme.BACKGROUND, 0.72)
+                    theme.BACKGROUND, 0.78)
 
         ty = py1 + 13
         for line in lines:
@@ -154,7 +174,9 @@ def draw_banner(img, state: HudState, cv2) -> None:
     banner_h = _banner_height(state)
     color = theme.action_color(state.command)
 
-    theme.blend(img, (0, 0, width, banner_h), theme.BACKGROUND, 0.80)
+    # 0.90: a bright scene behind the strip must not tint the command
+    # text, and the bar has to stay uniform across the whole width.
+    theme.blend(img, (0, 0, width, banner_h), theme.BACKGROUND, 0.90)
     theme.fill(img, (0, banner_h - 3, width, banner_h), color)
 
     if banner_h < 24 or width < 120:
@@ -215,7 +237,7 @@ def draw_telemetry(img, state: HudState, cv2) -> None:
     x1 = max(6, x2 - panel_w)
     y1 = max(0, y2 - panel_h)
 
-    theme.blend(img, (x1, y1, x2, y2), theme.BACKGROUND, 0.72)
+    theme.blend(img, (x1, y1, x2, y2), theme.BACKGROUND, 0.88)
     cv2.rectangle(img, (x1, y1), (x2, y2), theme.PANEL_EDGE, 1)
 
     ty = y1 + pad + 9
@@ -252,7 +274,7 @@ def draw_alerts(img, state: HudState, cv2) -> None:
     y1 = max(0, y2 - panel_h)
     x2 = min(width - 6, x1 + panel_w)
 
-    theme.blend(img, (x1, y1, x2, y2), theme.BACKGROUND, 0.72)
+    theme.blend(img, (x1, y1, x2, y2), theme.BACKGROUND, 0.88)
     cv2.rectangle(img, (x1, y1), (x2, y2), theme.PANEL_EDGE, 1)
 
     ty = y1 + pad + 9

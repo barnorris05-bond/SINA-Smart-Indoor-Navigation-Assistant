@@ -149,9 +149,11 @@ def render_hud(frame, state: HudState, context: Optional[HudContext] = None):
     out = image.copy()
     state.width, state.height = out.shape[1], out.shape[0]
 
+    # Banner first: it owns the top strip, and the scene overlays are
+    # clamped below it so label plates are never painted over.
+    panels.draw_banner(out, state, cv2)
     panels.draw_lanes(out, state, cv2)
     panels.draw_objects(out, state, cv2)
-    panels.draw_banner(out, state, cv2)
     panels.draw_telemetry(out, state, cv2)
     panels.draw_alerts(out, state, cv2)
     return out

@@ -147,6 +147,24 @@ class TestScenes(unittest.TestCase):
                 _, out = rendered(state(command=action.name))
                 self.assertGreater(changed_pixels(frame().image, out), 500)
 
+    def test_hazard_reaching_the_top_keeps_its_plate_below_the_banner(self):
+        """A hazard at the top edge must not have its label buried.
+
+        Regression: the banner used to be drawn after the object
+        overlays, so a plate that drifted into the top strip was painted
+        over and its id / distance / provenance became unreadable.
+        """
+        src = frame()
+        clean = render_hud(src.image, state([]))
+        hazard = render_hud(src.image, state([obj("person", (300, 0, 360, 420))]))
+        banner = hud_module.BANNER_HEIGHT
+        # Nothing is drawn over the command strip...
+        np.testing.assert_array_equal(clean[:banner], hazard[:banner])
+        # ...and the plate starts right below it, wide and readable.
+        under = changed_pixels(clean[banner:banner + 20],
+                               hazard[banner:banner + 20])
+        self.assertGreater(under, 1000)
+
     def test_hold_counter_and_reason_are_shown_when_present(self):
         _, with_hold = rendered(state(persistence="2/3"))
         _, no_hold = rendered(state(persistence=None))
