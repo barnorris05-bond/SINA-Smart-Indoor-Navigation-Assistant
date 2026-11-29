@@ -1,5 +1,18 @@
-depthai==3.7.1
-ultralytics>=8.3
-opencv-python>=4.10
+# Core offline runtime.
+#
+# Everything here runs with no camera, no USB 3.0, no PyTorch and no
+# network. The default `python main.py` needs only these.
+#
+#   numpy          frame + depth math
+#   opencv-python  HUD rendering, video/image decoding, the --visualize window
+#   pyttsx3        speech (SAPI5 on Windows). OPTIONAL at runtime: if the
+#                  engine or an audio device is unavailable, the Speaker
+#                  falls back to log-only automatically, and --no-audio
+#                  skips speech entirely.
+#
+# Hardware and ML extras (depthai, ultralytics, torch) live in
+# requirements-oak.txt on purpose: importing them is a hardware/PyTorch
+# action and must never be required for an offline run.
 numpy>=1.26
+opencv-python>=4.10
 pyttsx3>=2.90

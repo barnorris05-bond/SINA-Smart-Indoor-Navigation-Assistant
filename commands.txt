@@ -1,2 +1,64 @@
-cd C:\Development\Python-Projects\Smart-Navigation-Assistant
+# SINA - copy-pasteable commands
+# Windows 11 + PowerShell is primary; bash equivalents are marked.
+
+# ---------------------------------------------------------------
+# 0. One-time setup (offline, no hardware)
+# ---------------------------------------------------------------
+py -3.13 -m venv .venv
 .\.venv\Scripts\Activate.ps1
+pip install -r requirements-dev.txt          # core runtime + pytest
+# bash:
+#   python3 -m venv .venv && source .venv/bin/activate
+#   pip install -r requirements-dev.txt
+
+# ---------------------------------------------------------------
+# 1. Run the assistant (synthetic, no OAK-D, no YOLO)
+# ---------------------------------------------------------------
+python main.py --headless --no-audio                  # offline smoke run
+python main.py --visualize                            # HUD window (q / Esc quits)
+python main.py --scenario approaching_person          # escalate to STOP
+python main.py --scenario crossing_chair --visualize  # lateral avoidance
+python main.py --list-scenarios                       # all 5 scenarios
+python main.py --headless --no-audio --max-frames 30  # bounded run
+
+# ---------------------------------------------------------------
+# 2. Headless HUD review (no display server needed)
+# ---------------------------------------------------------------
+python main.py --headless --no-audio --scenario mixed --max-frames 10 --export-dir runs/frames
+
+# ---------------------------------------------------------------
+# 3. Record a session, then analyse / replay it
+# ---------------------------------------------------------------
+python main.py --scenario approaching_person --headless --no-audio --record runs/approach.jsonl
+
+python -m evaluation analyze runs/approach.jsonl --events runs/approach.events.jsonl
+python -m evaluation analyze runs/approach.jsonl --events runs/approach.events.jsonl `
+       --json runs/report.json --markdown runs/report.md --csv runs/summary.csv
+
+python -m evaluation replay --input runs/approach.events.jsonl
+python -m evaluation replay --scenario approaching_person
+python -m evaluation replay --input runs/approach.events.jsonl --scenario approaching_person
+
+# ---------------------------------------------------------------
+# 4. Tests (offline)
+# ---------------------------------------------------------------
+pytest                                                # hardware deselected by pytest.ini
+python -m unittest discover -s tests -t .             # same suite, stdlib runner
+python -m compileall . -x "\.venv"                    # syntax check the whole tree
+
+# ---------------------------------------------------------------
+# 5. Recorded input (needs requirements-oak.txt for YOLO)
+# ---------------------------------------------------------------
+pip install -r requirements-oak.txt
+python main.py --video corridor.mp4 --weights yolo11n.pt
+python main.py --image-dir frames/ --headless --no-audio
+python main.py --weights models/yolo11s-custom.pt --video corridor.mp4
+
+# ---------------------------------------------------------------
+# 6. OAK-D hardware (REQUIRES a USB 3.x port and cable)
+# ---------------------------------------------------------------
+# USB 2.0 is a hard failure for the stereo path, not a degraded mode.
+python -m tests.hardware.probe_device_connection
+python -m tests.hardware.probe_depth_stream --preview
+python -m tests.hardware.probe_oak_stereo_diagnostic
+python main.py --provider oak --visualize             # MEASURED depth badges

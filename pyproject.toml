@@ -1,0 +1,46 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "sina-navigation"
+version = "1.0.0"
+description = "SINA - offline-first Smart Indoor Navigation Assistant (OAK-D + mock depth)"
+readme = "README.md"
+requires-python = ">=3.10"
+license = { file = "LICENSE" }
+authors = [{ name = "Norris Richard Bar" }]
+keywords = ["navigation", "assistive", "oak-d", "depthai", "computer-vision"]
+classifiers = [
+    "Programming Language :: Python :: 3",
+    "License :: OSI Approved :: MIT License",
+    "Operating System :: Microsoft :: Windows",
+    "Topic :: Scientific/Engineering :: Image Recognition",
+]
+
+# Core offline runtime. is not a dependency: SINA runs as a source tree
+# (python main.py), so installing the project is optional.
+dependencies = [
+    "numpy>=1.26",
+    "opencv-python>=4.10",
+]
+
+[project.optional-dependencies]
+speech = ["pyttsx3>=2.90"]
+oak = ["depthai==3.7.1", "ultralytics>=8.3"]
+dev = ["pytest>=8.0", "pytest-cov>=5.0"]
+
+[project.urls]
+Homepage = "https://github.com/barnorris05-bond/SINA-Smart-Indoor-Navigation-Assistant"
+
+[tool.setuptools]
+packages = [
+    "app", "audio", "calibration", "camera", "camera.legacy", "config",
+    "depth", "evaluation", "gui", "navigation", "simulation", "utils",
+    "vision",
+]
+
+# NOTE: pytest configuration lives in pytest.ini, which takes precedence
+# over [tool.pytest.ini_options] when both exist. Keeping a single source
+# avoids two marker registries that silently disagree - run `pytest` from
+# the project root and pytest.ini is what applies.

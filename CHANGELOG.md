@@ -4,6 +4,65 @@ All notable changes to the Smart Indoor Navigation Assistant (SINA) project will
 
 ---
 
+## - 2026-11-29 (Sprint D: Documentation, packaging & hygiene — hardware still parked)
+### Added
+- **`README.md` rewritten** as the project's real documentation: overview, ASCII + Mermaid end-to-end architecture (FrameSource + DepthProvider -> Vision & Fusion -> TemporalNavigator & Risk -> Audio & HUD -> Evaluation), stage-responsibility table, offline quickstart (Windows PowerShell + bash), the 5 synthetic scenarios with their golden behaviour, a complete CLI flag table (incl. `--record`, `--export-dir`), HUD panel reference, recording/analyse/replay workflow, the calibration & measurement contract, hardware deployment guide and an explicit limitations section.
+- **`requirements.txt` split** into core offline runtime (`numpy`, `opencv-python`, optional-at-runtime `pyttsx3`), `requirements-oak.txt` (`-r requirements.txt` + `depthai==3.7.1`, `ultralytics>=8.3`) and `requirements-dev.txt` (`pytest`, `pytest-cov`). Importing hardware/ML packages is no longer implied by a plain install.
+- **`pyproject.toml`**: setuptools metadata, `requires-python >=3.10`, MIT license reference, package list and optional-dependency groups (`speech`, `oak`, `dev`). pytest configuration remains in `pytest.ini` (which takes precedence); the choice is documented in both files so there is no second, silently-ignored marker registry.
+- **`models/README.md` expanded**: weights resolution order (absolute -> project root -> `models/` -> cwd), custom-weight workflow, and why the synthetic path never needs YOLO.
+- **`tests/hardware/README.md`**: what each probe does, why the directory is uncollectable, and the exact `python -m tests.hardware.probe_*` invocation.
+- **`LICENSE`** populated with the MIT license (Copyright (c) 2026 Norris Richard Bar).
+- **`commands.txt` rewritten** with cross-platform copy-pasteable commands for setup, runs, HUD export, record/analyse/replay, tests and hardware probes.
+
+### Changed
+- `README.md` no longer advertises audio, depth, tracking and GUI as "planned": all four are implemented and covered by the offline suite.
+
+### Notes
+- Documentation states plainly that the OAK-D path is unvalidated (no USB 3.x available), that the HUD window was never reviewed on a monitor, and that every threshold in `config/` is a development value.
+
+---
+
+## - 2026-11-29 (Sprint C: Navigation, calibration & evaluation hardening — hardware still parked)
+### Added
+- **`pytest.ini`**: `testpaths = tests`, registered `hardware` marker, `addopts = -m "not hardware" -ra`. Test discovery is now declarative instead of a hand-maintained allow-list.
+- **`tests/conftest.py` rewritten**: the `COLLECTABLE` allow-list is gone. `pytest_ignore_collect` now refuses to collect `tests/hardware/` *before import*, which is the only safe option: those modules call `dai.Device()` / flip `ENABLE_STEREO_HARDWARE` at import time, and pytest imports a module before a `-m` deselection can apply.
+- **`tests/hardware/` created** (30 probes): all `inspect_*.py`, `simple_*.py`, `recover_device.py`, `usb_stereo_probe.py` and the 16 hardware `test_*.py` scripts, renamed `probe_*.py` so `python -m unittest discover` (pattern `test*.py`) cannot import them either. Each module declares `pytestmark = pytest.mark.hardware`.
+- **`app/recording.py`**: `SessionRecorder` wires `MeasurementRecorder` + `EventLogger` into the run and writes `PATH.jsonl` (MeasurementRecords) beside `PATH.events.jsonl` (per-frame trace) - kept separate because `evaluation.analysis` rejects a records file containing non-record lines. The measurements file is created up front so a run with no detections still leaves a valid empty dataset.
+- **`SinaPipeline(recorder=...)`**: duck-typed per-frame `capture(frame_id, timestamp, detections, decision)` hook; `--record PATH.jsonl` plumbed through `RunPlan`.
+- **`evaluation/replay_cli.py` + `python -m evaluation replay`**: `--input PATH.events.jsonl` replays a recording, `--scenario NAME` re-runs a built-in scenario through the real pipeline, and passing both asserts determinism frame by frame (`MATCH` exit 0 / `MISMATCH` exit 1 naming the first divergence).
+- **`tests/test_recording_roundtrip.py`** (22 tests): record -> `load_jsonl_records` -> `evaluation analyze` -> `evaluation replay`, provenance survives the round trip, ground truth stays `None`, quiet mode prints nothing, clear-scenario empty dataset, determinism match/mismatch and clean errors.
+- **`tests/test_golden_trace.py`** (25 tests): pinned stabilized sequences over the real RiskEstimator -> DistanceNavigator -> TemporalNavigator -> AudioManager chain - `approaching_person` CONTINUE x43 -> SLOW_DOWN x18 -> STOP x29 (STOP terminal, no flapping, escalation immediate), `corridor_clear` CONTINUE only, `crossing_chair` MOVE_RIGHT -> SLOW_DOWN -> MOVE_LEFT with no STOP, `mixed` STOP relaxing to a single trailing CONTINUE after the de-escalation window, announcement cooldowns, and run-to-run determinism.
+
+### Changed
+- `python -m unittest discover -s tests -t .` is now safe offline: 374 tests, zero hardware imports.
+- Offline suite total: **702 pytest checks** (16 subtests), up from 631.
+
+### Notes
+- Hardware probes were not executed (no USB 3.x device). They are retained verbatim apart from the rename and the marker.
+
+---
+
+## - 2026-11-29 (Sprint B: OpenCV HUD & synthetic demo — hardware still parked)
+### Added
+- **`gui/` HUD package** (was a 0-byte `__init__.py`):
+  - `gui/theme.py` - BGR palette, risk-level -> display-tier mapping (`SAFE` / `CAUTION` / `CRITICAL`), provenance colours, and NumPy-only `blend` / `fill` / `clamp_box` compositing (no OpenCV import).
+  - `gui/panels.py` - the five panels: corridor lanes, object overlays, decision banner, telemetry/depth-health, alert feed. Receives the cv2 module rather than importing it; every panel clamps geometry and degrades gracefully down to ~240x180.
+  - `gui/hud.py` - `HudState` / `HudObject` / `HudAlert` / `HudContext` plus **`render_hud(frame, state)`**, a pure function: copies the frame, draws, returns it. No window, no clock, no pipeline access. OpenCV is imported lazily inside it, so a headless run still imports no cv2.
+  - `gui/__init__.py` - public API exports.
+- **HUD overlays**: LEFT/CENTER/RIGHT lane guides; risk-coloured boxes with `#track label`, fused distance (m), closing rate (m/s) and an explicit **provenance badge** (`MEASURED` / `SIMULATED` / `UNAVAILABLE` / `STALE`); high-contrast command banner with decision reason and pending-confirmation counter (`hold 2/3` parsed from the TemporalNavigator hold reasons); telemetry panel (provider, depth coverage, depth state, fps, source, frame index); scrolling feed of the last 5 announcements.
+- **`app/display.py` rewritten**: `hud_state_from_result()` resolves a `FrameResult` into a `HudState` (pure), `OpenCvDisplay` renders the HUD and keeps `q`/`Esc` handling, and the new `ImageExportDisplay` writes HUD-rendered PNGs headlessly. `Display.configure(HudContext)` passes provider/source/audio facts without changing the runner signature.
+- **`--export-dir DIR`**: render the exact same HUD to `frame_000000.png` without a display server.
+- **`tests/test_gui_hud.py`** (31 tests + 16 subtests): output shape and `uint8` dtype preserved, input frame never mutated (non-destructive copy), visible pixel change, grayscale promotion, rejection of non-uint8 input, empty vs multi-hazard scenes, all four provenance badges, all five commands, alert-feed truncation and ordering, odd/degenerate resolutions (1x1, 3x7, 53x37, 1920x1080), off-frame boxes clipped, hold-counter rendering, and the FrameResult -> HudState resolution.
+
+### Changed
+- `python main.py --visualize` now shows the full HUD instead of the minimal overlay (boxes, regions, FPS, action/reason, provenance counts).
+
+### Notes
+- Offline suite total: **662 pytest checks** (16 subtests), up from 631.
+- NOT REVIEWED VISUALLY: the window itself was never observed on a monitor (no display server in the development environment). Layout is covered structurally/pixel-wise by tests and by exported PNGs.
+
+---
+
 ## - 2026-11-28 (Sprint A: Core Pipeline & CLI polish — hardware still parked)
 ### Added
 - **`main.py` is now a thin CLI** over `app/` (`app/cli.py`, `app/pipeline.py`, `app/runner.py`, `app/display.py`). Flags: `--provider mock|oak`, `--scenario NAME` / `--replay FILE.json` / `--video PATH` / `--image-dir DIR` / `--camera`, `--list-scenarios`, `--detector auto|yolo|truth|none`, `--weights`, `--mock-mode`, `--headless` / `--visualize`, `--no-audio`, `--loop`, `--max-frames`, `--quiet`. Default run is fully offline (synthetic scenario + mock depth); hardware is only touched with `--camera` or `--provider oak`. Exit code 2 + one-line error for bad input (no tracebacks).
