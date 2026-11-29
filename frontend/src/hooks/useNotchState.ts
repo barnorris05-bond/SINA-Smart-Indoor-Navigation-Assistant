@@ -10,12 +10,12 @@ type Base = 'idle' | 'activating' | 'listening';
  * decision === STOP forces `emergency_stop` and auto-expands. If the HUD was
  * opened automatically, it collapses again after the hazard has been clear a while.
  */
-export function useNotchState(decision: Decision | null) {
-  const [base, setBase] = useState<Base>('idle');
+export function useNotchState(decision: Decision | null, initialBase: Base = 'idle') {
+  const [base, setBase] = useState<Base>(initialBase);
   const [diagnosticOpen, setDiagnosticOpen] = useState(false);
   const autoOpened = useRef(false);
   const timer = useRef<number | null>(null);
-  const baseRef = useRef<Base>('idle');
+  const baseRef = useRef<Base>(initialBase);
   baseRef.current = base;
 
   const clear = useCallback(() => {
@@ -42,6 +42,12 @@ export function useNotchState(decision: Decision | null) {
     setBase('idle');
   }, [clear]);
 
+  const expand = useCallback(() => {
+    clear();
+    autoOpened.current = false;
+    setBase('listening');
+  }, [clear]);
+
   // Urgent STOP: expand immediately.
   useEffect(() => {
     if (decision === 'STOP') {
@@ -64,5 +70,5 @@ export function useNotchState(decision: Decision | null) {
   useEffect(() => clear, [clear]);
 
   const state: NotchState = decision === 'STOP' && base !== 'idle' ? 'emergency_stop' : base;
-  return { state, diagnosticOpen, setDiagnosticOpen, toggle, collapse };
+  return { state, diagnosticOpen, setDiagnosticOpen, toggle, collapse, expand };
 }

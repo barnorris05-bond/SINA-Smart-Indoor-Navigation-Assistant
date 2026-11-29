@@ -23,6 +23,12 @@ const electronAPI: ElectronAPI = {
   closeApp: () => {
     return ipcRenderer.invoke('notch:close');
   },
+  minimizeApp: () => {
+    return ipcRenderer.invoke('notch:minimize');
+  },
+  recenterWindow: () => {
+    return ipcRenderer.invoke('notch:recenter');
+  },
   onStateTrigger: (callback: (action: string) => void) => {
     const handler = (_event: Electron.IpcRendererEvent, action: string) => {
       callback(action);

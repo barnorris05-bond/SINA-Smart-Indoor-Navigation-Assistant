@@ -52,7 +52,7 @@ function createMainWindow() {
     frame: false,
     transparent: true,
     alwaysOnTop: true,
-    skipTaskbar: true,
+    skipTaskbar: false,
     resizable: false,
     hasShadow: false,
     backgroundColor: '#00000000',
@@ -99,8 +99,22 @@ function createMainWindow() {
 ipcMain.handle('notch:resize', (_event, { width, height, animated = true }) => {
   if (!mainWindow || isContextSelecting) return;
 
-  const targetBounds = calculateNotchBounds(width, height);
-  mainWindow.setBounds(targetBounds, animated);
+  const current = mainWindow.getBounds();
+  const centerX = current.x + current.width / 2;
+  const newX = Math.round(centerX - width / 2);
+  mainWindow.setBounds({ x: newX, y: current.y, width, height }, animated);
+});
+
+ipcMain.handle('notch:recenter', () => {
+  if (!mainWindow) return;
+  const bounds = mainWindow.getBounds();
+  const newPos = calculateNotchBounds(bounds.width, bounds.height);
+  mainWindow.setBounds(newPos, true);
+});
+
+ipcMain.handle('notch:minimize', () => {
+  if (!mainWindow) return;
+  mainWindow.minimize();
 });
 
 ipcMain.handle('notch:set-ignore-mouse-events', (_event, { ignore, forward = false }) => {
@@ -175,11 +189,28 @@ app.on('second-instance', () => {
 app.whenReady().then(() => {
   createMainWindow();
 
-  // Global hotkey to wake/toggle notch (Alt+Space or Ctrl+Space)
+  // Global hotkeys to control HUD overlay
   try {
     globalShortcut.register('CommandOrControl+Shift+Space', () => {
       if (mainWindow) {
         mainWindow.webContents.send('notch:trigger-action', 'toggle-wake');
+      }
+    });
+
+    globalShortcut.register('CommandOrControl+Shift+H', () => {
+      if (mainWindow) {
+        if (mainWindow.isVisible()) {
+          mainWindow.hide();
+        } else {
+          mainWindow.show();
+          mainWindow.focus();
+        }
+      }
+    });
+
+    globalShortcut.register('CommandOrControl+Shift+X', () => {
+      if (mainWindow) {
+        mainWindow.webContents.send('notch:trigger-action', 'toggle-click-through');
       }
     });
   } catch (err) {

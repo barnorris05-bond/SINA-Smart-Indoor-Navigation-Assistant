@@ -12,15 +12,37 @@ import { StateIndicator } from './components/StateIndicator';
 import { LiquidWakeOverlay } from './components/LiquidWakeOverlay';
 import { AriaAnnouncer } from './components/AriaAnnouncer';
 import type { NotchDiagnostics } from './types/notch';
+import { SCENARIOS } from './types/notch';
+import {
+  Compass,
+  Monitor,
+  Volume2,
+  VolumeX,
+  Radio,
+  Eye,
+  Waves,
+  Sparkles,
+  AlertOctagon,
+  Layers,
+  Terminal,
+} from 'lucide-react';
 import './styles/notch.css';
 import './styles/sina.css';
 
 export const App: React.FC = () => {
+  const isElectron = typeof window !== 'undefined' && !!window.electronAPI;
+
   const { mode, frame, provenance, alerts, controls, setControl, frameAgeMs, isExternalSource } = useBackendTelemetry();
   const decision = frame?.decision ?? null;
   const primaryObstacle = frame?.obstacles?.[0];
   const primaryRegion = primaryObstacle?.region ?? 'CENTER';
-  const { state, diagnosticOpen, setDiagnosticOpen, toggle, collapse } = useNotchState(decision);
+
+  // In Electron desktop overlay, start collapsed (idle pill).
+  // In Web browser mode (Vercel), start expanded so the entire liquid-glass HUD is immediately visible.
+  const { state, diagnosticOpen, setDiagnosticOpen, toggle, collapse, expand } = useNotchState(
+    decision,
+    isElectron ? 'idle' : 'listening'
+  );
   const reducedMotion = useReducedMotion();
   const { speaking, waveform, volume } = useAlertWaveform(alerts[0], controls.audio_muted);
 
@@ -28,44 +50,68 @@ export const App: React.FC = () => {
   useWakeLock(mode === 'live' || mode === 'stale');
   useSpatialAudio(decision, primaryRegion, controls.audio_muted);
 
-  const [isWakingUp, setIsWakingUp] = useState(true);
+  const [isWakingUp, setIsWakingUp] = useState(isElectron);
+  const [clickThroughLocked, setClickThroughLocked] = useState(false);
+
+  // Set platform class on document.body for CSS separation
+  useEffect(() => {
+    if (typeof document !== 'undefined') {
+      if (isElectron) {
+        document.body.classList.add('is-electron');
+        document.body.classList.remove('is-web');
+      } else {
+        document.body.classList.add('is-web');
+        document.body.classList.remove('is-electron');
+      }
+    }
+  }, [isElectron]);
 
   useEffect(() => {
-    window.electronAPI?.enterWakeOverlay().catch(() => {});
-  }, []);
+    if (isElectron) {
+      window.electronAPI?.enterWakeOverlay().catch(() => {});
+    }
+  }, [isElectron]);
 
   const handleWakeEnd = useCallback(() => {
     setIsWakingUp(false);
-    window.electronAPI?.exitWakeOverlay().catch(() => {});
-  }, []);
+    if (isElectron) {
+      window.electronAPI?.exitWakeOverlay().catch(() => {});
+    }
+  }, [isElectron]);
 
   const isExpanded = state !== 'idle' && !isWakingUp;
 
-  // Resize the native window to match the UI state.
+  // Resize native window in Electron to match UI state.
   useEffect(() => {
     if (!window.electronAPI || isWakingUp) return;
     if (state === 'idle') {
-      window.electronAPI.resizeWindow(224, 48, !reducedMotion);
+      window.electronAPI.resizeWindow(240, 52, !reducedMotion);
     } else {
-      window.electronAPI.resizeWindow(440, diagnosticOpen ? 800 : 640, !reducedMotion);
+      window.electronAPI.resizeWindow(440, diagnosticOpen ? 820 : 660, !reducedMotion);
     }
   }, [state, diagnosticOpen, reducedMotion, isWakingUp]);
 
-  // Click-through: pass events to windows below when collapsed; capture them when expanded.
+  // Click-through management for Electron desktop overlay
   useEffect(() => {
     if (!window.electronAPI || isWakingUp) return;
-    if (!isExpanded) {
-      window.electronAPI.setIgnoreMouseEvents(true, true).catch(() => {});
-    } else {
+    if (isExpanded) {
       window.electronAPI.setIgnoreMouseEvents(false).catch(() => {});
+    } else {
+      // In collapsed state, if locked, ignore mouse; otherwise allow interactive hover
+      if (clickThroughLocked) {
+        window.electronAPI.setIgnoreMouseEvents(true, true).catch(() => {});
+      } else {
+        window.electronAPI.setIgnoreMouseEvents(false).catch(() => {});
+      }
     }
-  }, [isExpanded, isWakingUp]);
+  }, [isExpanded, isWakingUp, clickThroughLocked]);
 
-  // Global hotkey from the Electron main process.
+  // Global hotkeys from Electron main process
   useEffect(() => {
     if (!window.electronAPI) return;
     return window.electronAPI.onStateTrigger((action) => {
       if (action === 'toggle-wake') toggle();
+      if (action === 'toggle-click-through') setClickThroughLocked((prev) => !prev);
     });
   }, [toggle]);
 
@@ -90,52 +136,202 @@ export const App: React.FC = () => {
     frameAgeMs,
   };
 
+  const handleCapsulePointerEnter = () => {
+    if (isElectron && !isExpanded && !clickThroughLocked) {
+      window.electronAPI?.setIgnoreMouseEvents(false).catch(() => {});
+    }
+  };
+
+  const hudElement = (
+    <div
+      className={`notch-island-shell ${isExpanded ? 'expanded' : ''} ${state === 'emergency_stop' ? 'emergency_stop' : ''}`}
+      style={isWakingUp && isElectron ? { marginTop: '14px' } : undefined}
+      onPointerEnter={handleCapsulePointerEnter}
+    >
+      <Notch
+        state={state}
+        onActivate={toggle}
+        reducedMotion={reducedMotion}
+        decision={decision}
+        provenance={provenance}
+        linkMode={mode}
+        muted={controls.audio_muted}
+      />
+      {isExpanded && (
+        <>
+          <ExpandedPanel
+            state={state}
+            frame={frame}
+            provenance={provenance}
+            controls={controls}
+            onControlChange={setControl}
+            live={mode === 'live'}
+            alerts={alerts}
+            speaking={speaking}
+            waveform={waveform}
+            volume={volume}
+            reducedMotion={reducedMotion}
+            isExternalSource={isExternalSource}
+            sourceLabel={frame?.source_label}
+          />
+          <div style={{ padding: '0 18px 14px 18px' }}>
+            <StateIndicator
+              diagnostics={diagnostics}
+              onCollapse={collapse}
+              onToggleDiagnostics={() => setDiagnosticOpen(!diagnosticOpen)}
+              isDiagnosticOpen={diagnosticOpen}
+            />
+          </div>
+        </>
+      )}
+    </div>
+  );
+
+  // If running inside native Electron desktop app, render pure overlay without web chrome
+  if (isElectron) {
+    return (
+      <>
+        <AriaAnnouncer decision={decision} provenance={provenance} alertText={alerts[0]?.text} />
+        {isWakingUp && <LiquidWakeOverlay onAnimationEnd={handleWakeEnd} reducedMotion={reducedMotion} />}
+        {hudElement}
+      </>
+    );
+  }
+
+  // Web Browser / Vercel Mode: Complete ambient spatial environment with showcase controls
   return (
     <>
       <AriaAnnouncer decision={decision} provenance={provenance} alertText={alerts[0]?.text} />
       {isWakingUp && <LiquidWakeOverlay onAnimationEnd={handleWakeEnd} reducedMotion={reducedMotion} />}
-      <div
-        className={`notch-island-shell ${isExpanded ? 'expanded' : ''} ${state === 'emergency_stop' ? 'emergency_stop' : ''}`}
-        style={isWakingUp ? { marginTop: '14px' } : undefined}
-      >
-        <Notch
-          state={state}
-          onActivate={toggle}
-          reducedMotion={reducedMotion}
-          decision={decision}
-          provenance={provenance}
-          linkMode={mode}
-          muted={controls.audio_muted}
-        />
-        {isExpanded && (
-          <>
-            <ExpandedPanel
-              state={state}
-              frame={frame}
-              provenance={provenance}
-              controls={controls}
-              onControlChange={setControl}
-              live={mode === 'live'}
-              alerts={alerts}
-              speaking={speaking}
-              waveform={waveform}
-              volume={volume}
-              reducedMotion={reducedMotion}
-              isExternalSource={isExternalSource}
-              sourceLabel={frame?.source_label}
-            />
-            <div style={{ padding: '0 18px 14px 18px' }}>
-              <StateIndicator
-                diagnostics={diagnostics}
-                onCollapse={collapse}
-                onToggleDiagnostics={() => setDiagnosticOpen(!diagnosticOpen)}
-                isDiagnosticOpen={diagnosticOpen}
-              />
+
+      <div className="sina-web-layout">
+        {/* Ambient Web Navbar */}
+        <header className="sina-web-navbar">
+          <div className="sina-web-brand">
+            <span className="sina-web-brand-glow" />
+            <span>SINA HUD</span>
+            <span className="sina-web-badge">
+              {mode === 'live' ? 'Live Bridge' : 'Spatial Simulator'}
+            </span>
+          </div>
+
+          <div className="sina-web-actions">
+            <button
+              className={`sina-web-toggle-btn ${!isExpanded ? 'active' : ''}`}
+              onClick={collapse}
+              title="View collapsed capsule"
+            >
+              <Compass className="w-3.5 h-3.5" />
+              <span>Capsule</span>
+            </button>
+            <button
+              className={`sina-web-toggle-btn ${isExpanded ? 'active' : ''}`}
+              onClick={expand}
+              title="Expand full HUD"
+            >
+              <Sparkles className="w-3.5 h-3.5" />
+              <span>Full HUD</span>
+            </button>
+            <button
+              className="sina-web-toggle-btn"
+              onClick={() => setControl({ audio_muted: !controls.audio_muted })}
+              title={controls.audio_muted ? 'Unmute Spatial Audio' : 'Mute Spatial Audio'}
+            >
+              {controls.audio_muted ? <VolumeX className="w-3.5 h-3.5" /> : <Volume2 className="w-3.5 h-3.5 text-cream" />}
+            </button>
+          </div>
+        </header>
+
+        {/* Central HUD Slot */}
+        <main className={`sina-hud-center-slot ${!isExpanded ? 'is-collapsed' : ''}`}>
+          {hudElement}
+        </main>
+
+        {/* Ambient Showcase & Quick Scenario Controls */}
+        <section className="sina-web-showcase">
+          <div className="sina-showcase-card">
+            <div className="sina-showcase-title">
+              <Layers className="w-3.5 h-3.5 text-accent-blue" />
+              <span>Ambient Spatial Perception</span>
             </div>
-          </>
-        )}
+            <p className="sina-showcase-text">
+              SINA (Smart Indoor Navigation Assistant) fuses real-time depth estimation, looming optical flow, and 3D binaural audio cues into an ambient, liquid-glass heads-up display.
+            </p>
+
+            <div className="sina-showcase-grid">
+              <div className="sina-feature-pill">
+                <strong><Waves className="inline w-3 h-3 mr-1" />Spatial Earcons</strong>
+                <span>Directional 3D binaural alerts with Web Audio panner.</span>
+              </div>
+              <div className="sina-feature-pill">
+                <strong><Eye className="inline w-3 h-3 mr-1" />Fused Perception</strong>
+                <span>Monocular depth & optical flow collision estimation.</span>
+              </div>
+              <div className="sina-feature-pill">
+                <strong><AlertOctagon className="inline w-3 h-3 mr-1" />Fast-Path STOP</strong>
+                <span>Sub-15ms critical hazard brake override.</span>
+              </div>
+              <div className="sina-feature-pill">
+                <strong><Monitor className="inline w-3 h-3 mr-1" />Desktop Overlay</strong>
+                <span>Natively floats over Windows apps, IDEs & browsers.</span>
+              </div>
+            </div>
+          </div>
+
+          <div className="sina-showcase-card">
+            <div className="sina-showcase-title">
+              <Radio className="w-3.5 h-3.5 text-accent-terracotta" />
+              <span>Test Scenarios & Telemetry Switcher</span>
+            </div>
+            <div className="sina-chips" style={{ marginTop: '8px' }}>
+              {SCENARIOS.map((sc) => (
+                <button
+                  key={sc}
+                  className={`sina-chip ${controls.scenario === sc ? 'active' : ''}`}
+                  onClick={() => setControl({ scenario: sc })}
+                >
+                  {sc.replace(/_/g, ' ')}
+                </button>
+              ))}
+            </div>
+            <div style={{ marginTop: '12px', display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+              <span className="sina-cov">
+                Source: <strong>{mode === 'live' ? 'Local Bridge (Port 8765)' : 'In-Browser Simulator'}</strong>
+              </span>
+              <span className="sina-cov">
+                Depth Provider: <strong>{controls.depth_provider.toUpperCase()}</strong>
+              </span>
+              <span className="sina-cov">
+                Status: <strong>{decision ?? 'IDLE'}</strong>
+              </span>
+            </div>
+          </div>
+
+          <div className="sina-showcase-card">
+            <div className="sina-showcase-title">
+              <Terminal className="w-3.5 h-3.5 text-cream" />
+              <span>Launch Native Transparent Desktop Overlay</span>
+            </div>
+            <p className="sina-showcase-text">
+              To experience the true frameless, transparent overlay floating directly over your Windows desktop, web browsers, and active workspace:
+            </p>
+            <pre style={{
+              background: 'rgba(0,0,0,0.45)',
+              padding: '10px 12px',
+              borderRadius: '8px',
+              fontSize: '11px',
+              color: '#34d399',
+              fontFamily: 'Consolas, monospace',
+              marginTop: '8px',
+              overflowX: 'auto',
+            }}>
+              python run_sina_notch.py
+            </pre>
+          </div>
+        </section>
       </div>
     </>
   );
 };
+
 export default App;

@@ -89,6 +89,8 @@ export interface ElectronAPI {
   enterWakeOverlay: () => Promise<void>;
   exitWakeOverlay: () => Promise<void>;
   closeApp: () => Promise<void>;
+  minimizeApp?: () => Promise<void>;
+  recenterWindow?: () => Promise<void>;
   onStateTrigger: (callback: (action: string) => void) => () => void;
   getDisplayBounds: () => Promise<DisplayBounds>;
   openUrl: (url: string) => Promise<{ success: boolean; url?: string; error?: string }>;

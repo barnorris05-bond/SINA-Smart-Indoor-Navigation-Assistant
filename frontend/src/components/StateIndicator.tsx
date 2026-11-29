@@ -98,14 +98,24 @@ export const StateIndicator: React.FC<DiagnosticsBarProps> = ({
             : 'Simulated telemetry. Start SINA with --telemetry-port 8765 for live data.'}
         </div>
         {typeof window !== 'undefined' && !!window.electronAPI && (
-          <button
-            className="micro-pill-btn"
-            style={{ marginTop: '8px', width: '100%', justifyContent: 'center' }}
-            onClick={() => window.electronAPI?.closeApp()}
-            title="Quit SINA Notch"
-          >
-            Quit
-          </button>
+          <div style={{ marginTop: '8px', display: 'flex', gap: '6px' }}>
+            <button
+              className="micro-pill-btn"
+              style={{ flex: 1, justifyContent: 'center' }}
+              onClick={() => window.electronAPI?.minimizeApp?.()}
+              title="Minimize HUD"
+            >
+              Minimize
+            </button>
+            <button
+              className="micro-pill-btn"
+              style={{ flex: 1, justifyContent: 'center', borderColor: 'var(--border-emergency)' }}
+              onClick={() => window.electronAPI?.closeApp()}
+              title="Quit SINA Notch"
+            >
+              Quit
+            </button>
+          </div>
         )}
       </div>
     )}

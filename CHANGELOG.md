@@ -4,6 +4,21 @@ All notable changes to the Smart Indoor Navigation Assistant (SINA) project will
 
 ---
 
+## - 2026-11-29 (Ambient Liquid Glass HUD Restoration & Transparent Desktop Overlay)
+### Fixed
+- **Web Canvas Transparency Root Cause**: Resolved blank white canvas on Vercel deployment caused by `background: transparent !important` inheriting default browser canvas `#ffffff`. Separated platform contexts: browser sessions now load an ambient spatial obsidian environment (`#07080a` with liquid-glass mesh highlights), while Electron desktop sessions retain 100% native OS desktop transparency.
+- **Web Initial State & Layout Stretch**: Eliminated collapsed 48px initial idle state in web browser mode. Web deployment now boots into active expanded HUD preview (`state = 'listening'`) with responsive container constraints (`max-width: 440px`), rendering the full spatial assistant (VoiceOrb, audio Waveform, 3-lane radar, obstacle telemetry, scenario chips, and diagnostics).
+- **Electron Click-Through & Event Hijacking**: Fixed collapsed notch capsule ignoring mouse clicks due to unconditional `setIgnoreMouseEvents(true, true)`. Implemented pointer-enter / pointer-leave hit-testing and a deliberate click-through lock toggle (`Ctrl+Shift+X`), ensuring the compact HUD is always interactive on hover while allowing click-through to underlying windows when idle.
+
+### Added
+- **Desktop Window Repositioning & Drag Bar**: Added `-webkit-app-region: drag` to the notch capsule header in Electron desktop mode with `no-drag` on all interactive buttons and chips. Updated IPC window resize handler to maintain horizontal screen centering when dragged across monitors.
+- **Global Desktop Overlay Hotkeys**: Registered `CommandOrControl+Shift+Space` (toggle wake/expand), `CommandOrControl+Shift+H` (toggle hide/show overlay), and `CommandOrControl+Shift+X` (toggle click-through lock).
+- **Web Ambient Presentation Shell**: Added glassmorphism top navbar with live/simulator connection badge, capsule/full HUD toggles, spatial earcon audio mute/unmute, and ambient showcase card explaining perception architecture and CLI desktop launch commands.
+- **Desktop Window Controls**: Added IPC minimize and recenter handlers, plus dedicated Minimize and Quit buttons in `StateIndicator.tsx`.
+- **Root Vercel Deployment Configuration (`vercel.json`)**: Added root-level Vercel SPA configuration delegating build to `frontend/dist` with wildcard rewrite rules.
+
+---
+
 ## - 2026-11-29 (Waves 0-6: Production Hardening, Monocular Depth, Perception & Web Audio)
 ### Added
 - **Webcam & Smartphone IP Stream (`camera/webcam.py`)**: `WebcamFrameSource` supports USB webcam device indices (`0`, `1`) and IP camera stream URLs (`http://...`, `rtsp://...`) with a daemon capture thread and atomic latest-frame buffer. Added CLI `--webcam`.
