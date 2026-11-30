@@ -51,8 +51,24 @@ export const App: React.FC = () => {
   useSpatialAudio(decision, primaryRegion, controls.audio_muted);
 
   const [isWakingUp, setIsWakingUp] = useState(isElectron);
+  // Mirrors the persisted `clickThroughOnIdle` preference. Main applies it
+  // natively at startup; this flag keeps the renderer in sync so hover/expand
+  // logic cannot silently re-enable click interception.
   const [clickThroughLocked, setClickThroughLocked] = useState(false);
   const [engineStatus, setEngineStatus] = useState<EngineStatus | null>(null);
+
+  useEffect(() => {
+    if (!isElectron) return;
+    window.electronAPI?.config
+      .get()
+      .then((cfg) => setClickThroughLocked(!!cfg?.clickThroughOnIdle))
+      .catch(() => {});
+  }, [isElectron]);
+
+  const setClickThroughPersisted = useCallback((locked: boolean) => {
+    setClickThroughLocked(locked);
+    window.electronAPI?.config?.set({ clickThroughOnIdle: locked }).catch(() => {});
+  }, []);
 
   // Sync with Electron Engine Supervisor when running in desktop mode
   useEffect(() => {
@@ -123,12 +139,9 @@ export const App: React.FC = () => {
     if (isExpanded) {
       window.electronAPI.setIgnoreMouseEvents(false).catch(() => {});
     } else {
-      // In collapsed state, if locked, ignore mouse; otherwise allow interactive hover
-      if (clickThroughLocked) {
-        window.electronAPI.setIgnoreMouseEvents(true, true).catch(() => {});
-      } else {
-        window.electronAPI.setIgnoreMouseEvents(false).catch(() => {});
-      }
+      // Collapsed: honor the user's lock. When locked, clicks pass to the
+      // desktop and the HUD is hover-only; when unlocked it stays clickable.
+      window.electronAPI.setIgnoreMouseEvents(clickThroughLocked, true).catch(() => {});
     }
   }, [isExpanded, isWakingUp, clickThroughLocked]);
 
@@ -137,9 +150,9 @@ export const App: React.FC = () => {
     if (!window.electronAPI) return;
     return window.electronAPI.onStateTrigger((action) => {
       if (action === 'toggle-wake') toggle();
-      if (action === 'toggle-click-through') setClickThroughLocked((prev) => !prev);
+      if (action === 'toggle-click-through') setClickThroughPersisted(!clickThroughLocked);
     });
-  }, [toggle]);
+  }, [toggle, clickThroughLocked, setClickThroughPersisted]);
 
   // In-window shortcuts: Esc collapses, M toggles audio mute.
   useEffect(() => {
@@ -153,6 +166,21 @@ export const App: React.FC = () => {
     return () => window.removeEventListener('keydown', onKey);
   }, [collapse, setControl, controls.audio_muted, state]);
 
+  // Honest startup/failure copy: never imply live perception before a frame
+  // actually arrives, and name the stage the engine reports.
+  const statusMessage = (() => {
+    if (mode === 'connecting') {
+      const s = engineStatus?.state;
+      if (s === 'starting') return 'Starting SINA — initializing camera and perception…';
+      if (s === 'crashed') return 'Engine failed to start. Open diagnostics to see the error.';
+      if (s === 'degraded') return 'Engine is restarting after an unexpected exit…';
+      return 'Connecting to the SINA engine…';
+    }
+    if (mode === 'demo') return 'No engine connection — simulator data, not live telemetry.';
+    if (mode === 'stale') return 'Telemetry is stale — values below are the last known frame.';
+    return 'Waiting for telemetry...';
+  })();
+
   const diagnostics: NotchDiagnostics = {
     state,
     linkMode: mode,
@@ -163,6 +191,8 @@ export const App: React.FC = () => {
   };
 
   const handleCapsulePointerEnter = () => {
+    // Locked idle HUD stays click-through: do not un-ignore on hover, or the
+    // window would start swallowing desktop clicks after a stray mouse move.
     if (isElectron && !isExpanded && !clickThroughLocked) {
       window.electronAPI?.setIgnoreMouseEvents(false).catch(() => {});
     }
@@ -199,6 +229,7 @@ export const App: React.FC = () => {
             reducedMotion={reducedMotion}
             isExternalSource={isExternalSource}
             sourceLabel={frame?.source_label}
+            statusMessage={statusMessage}
           />
           <div style={{ padding: '0 18px 14px 18px' }}>
             <StateIndicator

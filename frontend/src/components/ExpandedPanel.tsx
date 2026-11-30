@@ -21,6 +21,7 @@ interface Props {
   reducedMotion: boolean;
   isExternalSource: boolean;
   sourceLabel?: string | null;
+  statusMessage?: string;
 }
 
 const REGIONS: Region[] = ['LEFT', 'CENTER', 'RIGHT'];
@@ -39,6 +40,7 @@ const fmtTime = (ts: number) =>
 export const ExpandedPanel: React.FC<Props> = ({
   state, frame, provenance, controls, onControlChange, live, alerts,
   speaking, waveform, volume, reducedMotion, isExternalSource, sourceLabel,
+  statusMessage = 'Waiting for telemetry...',
 }) => {
   const obstacles: Obstacle[] = frame?.obstacles ?? [];
   const nearestByRegion = (r: Region): number | null => {
@@ -58,7 +60,7 @@ export const ExpandedPanel: React.FC<Props> = ({
             <DecisionPill decision={frame?.decision ?? null} />
             <ProvenanceBadge provenance={provenance} />
           </div>
-          <p className="sina-reason">{frame ? frame.reason : 'Waiting for telemetry...'}</p>
+          <p className="sina-reason">{frame ? frame.reason : statusMessage}</p>
           {frame && (
             <div style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' }}>
               <span className="sina-cov">depth coverage {Math.round(frame.coverage * 100)}%</span>

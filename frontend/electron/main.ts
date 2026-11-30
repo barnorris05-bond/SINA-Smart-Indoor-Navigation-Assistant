@@ -6,8 +6,9 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 import fs from 'fs';
-import { ConfigManager } from './configManager';
+import { ConfigManager, sanitizeConfigPatch } from './configManager';
 import { EngineSupervisor } from './engineSupervisor';
+import { clampToDisplays, unionBounds, centerTopPosition, clampSize } from './windowGeometry';
 
 // Set application identity explicitly
 app.name = 'SINA Notch';
@@ -32,31 +33,89 @@ const engineSupervisor = new EngineSupervisor();
 
 let mainWindow: BrowserWindow | null = null;
 let isContextSelecting = false;
+let clickThroughActive = false;
+let persistTimer: NodeJS.Timeout | null = null;
 
-// Standard compact pill dimensions in logical pixels
-const NOTCH_WIDTH = 224;
-const NOTCH_HEIGHT = 50;
+// The collapsed pill is the user's anchor. Expanding grows downward from it
+// and collapsing returns to it, so a hazard panel never permanently drags the
+// HUD upward (the panel is taller than the work area margin allows).
+let anchorCenterX = 0;
+let anchorTop = 0;
+// Bounds to return to after a fullscreen overlay (wake / context selection).
+let boundsBeforeOverlay: Electron.Rectangle | null = null;
+
+function setAnchor(bounds: { x: number; y: number; width: number }) {
+  anchorCenterX = bounds.x + bounds.width / 2;
+  anchorTop = bounds.y;
+}
+
+// Standard compact pill dimensions in logical (DIP) pixels
+// Must match the collapsed pill the renderer requests (App.tsx), otherwise the
+// first resize shifts a restored position by half the width difference.
+const NOTCH_WIDTH = 240;
+const NOTCH_HEIGHT = 52;
 const TOP_MARGIN = 14;
+const MIN_W = 120;
+const MIN_H = 40;
+const MAX_W = 1200;
+const MAX_H = 900;
 
-function calculateNotchBounds(width: number, height: number) {
-  const primaryDisplay = screen.getPrimaryDisplay();
-  const { workArea } = primaryDisplay;
-  const x = Math.round(workArea.x + (workArea.width - width) / 2);
-  const y = Math.round(workArea.y + TOP_MARGIN);
-  return { x, y, width, height };
+function displayWorkAreas() {
+  return screen.getAllDisplays().map((d) => d.workArea);
+}
+
+/** Saved position (clamped to a currently attached display) or centered top. */
+function resolveRestoreBounds(width: number, height: number) {
+  const saved = configManager.getConfig().savedWindowPos;
+  if (saved) {
+    return clampToDisplays(saved.x, saved.y, width, height, displayWorkAreas());
+  }
+  return centerTopPosition(width, height, screen.getPrimaryDisplay().workArea, TOP_MARGIN);
+}
+
+function persistWindowPosition() {
+  if (!mainWindow || mainWindow.isDestroyed() || isContextSelecting) return;
+  const bounds = mainWindow.getBounds();
+  // Only the collapsed pill is a meaningful location; expanded panels are
+  // transient and are clamped to the work area, which would drift the anchor.
+  if (bounds.width > 300) return;
+  configManager.setConfig({ savedWindowPos: { x: bounds.x, y: bounds.y } });
+}
+
+function schedulePersistPosition() {
+  if (isContextSelecting) return;
+  if (persistTimer) clearTimeout(persistTimer);
+  persistTimer = setTimeout(() => {
+    persistTimer = null;
+    persistWindowPosition();
+  }, 400);
+}
+
+/** Single place that owns native click-through state, so it cannot drift. */
+function applyClickThrough(ignore: boolean) {
+  clickThroughActive = ignore;
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    // forward:true keeps pointer moves flowing to the renderer so hover
+    // affordances still work while clicks pass through to the desktop.
+    mainWindow.setIgnoreMouseEvents(ignore, { forward: true });
+  }
 }
 
 function createMainWindow() {
-  const initialBounds = calculateNotchBounds(NOTCH_WIDTH, NOTCH_HEIGHT);
+  const initialBounds = resolveRestoreBounds(NOTCH_WIDTH, NOTCH_HEIGHT);
+  setAnchor(initialBounds);
 
   mainWindow = new BrowserWindow({
     x: initialBounds.x,
     y: initialBounds.y,
     width: initialBounds.width,
     height: initialBounds.height,
+    // Start hidden so a freshly launched overlay never steals focus from the
+    // app the user is working in; shown via showInactive() once painted.
+    show: false,
     frame: false,
     transparent: true,
-    alwaysOnTop: true,
+    alwaysOnTop: configManager.getConfig().alwaysOnTop,
     skipTaskbar: false,
     resizable: false,
     hasShadow: false,
@@ -70,8 +129,34 @@ function createMainWindow() {
   });
 
   // Keep window always above regular apps and floating docks
-  mainWindow.setAlwaysOnTop(true, 'screen-saver');
+  mainWindow.setAlwaysOnTop(configManager.getConfig().alwaysOnTop, 'screen-saver');
   mainWindow.setVisibleOnAllWorkspaces?.(true, { visibleOnFullScreen: true });
+
+  // Honor the persisted idle click-through preference before the renderer even
+  // loads, so an idle HUD never swallows the first click.
+  applyClickThrough(configManager.getConfig().clickThroughOnIdle);
+
+  mainWindow.once('ready-to-show', () => {
+    mainWindow?.showInactive();
+  });
+
+  mainWindow.on('move', () => {
+    if (!mainWindow || isContextSelecting) return;
+    const bounds = mainWindow.getBounds();
+    // Programmatic expand/collapse also emits 'move'; only a user-positioned
+    // collapsed pill should update the saved anchor.
+    if (bounds.width <= 300) {
+      setAnchor(bounds);
+      schedulePersistPosition();
+    }
+  });
+
+  // A dead renderer leaves an invisible window that still owns the camera
+  // bridge; quit so the engine stop path runs instead of leaving a zombie.
+  mainWindow.webContents.on('render-process-gone', (_event, details) => {
+    console.error('[Renderer] process gone:', details.reason, details.exitCode);
+    app.quit();
+  });
 
   const isDev = process.env.NODE_ENV === 'development' || !app.isPackaged;
 
@@ -85,15 +170,6 @@ function createMainWindow() {
       mainWindow?.loadFile(path.join(process.cwd(), 'dist/index.html'));
     });
   }
-
-  // Handle display changes
-  screen.on('display-metrics-changed', () => {
-    if (mainWindow && !isContextSelecting) {
-      const bounds = mainWindow.getBounds();
-      const newPos = calculateNotchBounds(bounds.width, bounds.height);
-      mainWindow.setBounds(newPos);
-    }
-  });
 
   // Diagnostics: a failed preload silently degrades the HUD into web mode
   // (no engine status, no bridge token), so surface it in the log.
@@ -115,19 +191,29 @@ function createMainWindow() {
 }
 
 // IPC Handlers
-ipcMain.handle('notch:resize', (_event, { width, height, animated = true }) => {
+ipcMain.handle('notch:resize', (_event, payload: unknown) => {
   if (!mainWindow || isContextSelecting) return;
+  const { width, height, animated = true } = (payload ?? {}) as Record<string, unknown>;
+  const size = clampSize(Number(width), Number(height), MIN_W, MIN_H, MAX_W, MAX_H);
 
-  const current = mainWindow.getBounds();
-  const centerX = current.x + current.width / 2;
-  const newX = Math.round(centerX - width / 2);
-  mainWindow.setBounds({ x: newX, y: current.y, width, height }, animated);
+  // Keep the collapsed anchor fixed: expand/collapse from the same spot.
+  const newX = Math.round(anchorCenterX - size.width / 2);
+  const next = clampToDisplays(newX, anchorTop, size.width, size.height, displayWorkAreas());
+  mainWindow.setBounds(next, animated !== false);
 });
 
 ipcMain.handle('notch:recenter', () => {
   if (!mainWindow) return;
+  // Recenter is an explicit user action: forget the custom position.
+  configManager.setConfig({ savedWindowPos: null });
   const bounds = mainWindow.getBounds();
-  const newPos = calculateNotchBounds(bounds.width, bounds.height);
+  const newPos = centerTopPosition(
+    bounds.width,
+    bounds.height,
+    screen.getPrimaryDisplay().workArea,
+    TOP_MARGIN
+  );
+  setAnchor(newPos);
   mainWindow.setBounds(newPos, true);
 });
 
@@ -136,40 +222,50 @@ ipcMain.handle('notch:minimize', () => {
   mainWindow.minimize();
 });
 
-ipcMain.handle('notch:set-ignore-mouse-events', (_event, { ignore, forward = false }) => {
+ipcMain.handle('notch:set-ignore-mouse-events', (_event, payload: unknown) => {
   if (!mainWindow) return;
-  mainWindow.setIgnoreMouseEvents(ignore, { forward });
+  const { ignore } = (payload ?? {}) as Record<string, unknown>;
+  if (typeof ignore !== 'boolean') return;
+  applyClickThrough(ignore);
 });
 
 ipcMain.handle('notch:enter-context-selection', () => {
   if (!mainWindow) return;
+  boundsBeforeOverlay = mainWindow.getBounds();
   isContextSelecting = true;
-  const primaryDisplay = screen.getPrimaryDisplay();
-  mainWindow.setBounds(primaryDisplay.bounds, false);
+  // Cover every attached display, including ones left of / above the primary.
+  mainWindow.setBounds(unionBounds(displayWorkAreas()), false);
 });
 
 ipcMain.handle('notch:exit-context-selection', () => {
   if (!mainWindow) return;
   isContextSelecting = false;
-  const normalBounds = calculateNotchBounds(NOTCH_WIDTH, NOTCH_HEIGHT);
-  mainWindow.setBounds(normalBounds, true);
+  const restored = boundsBeforeOverlay ?? resolveRestoreBounds(NOTCH_WIDTH, NOTCH_HEIGHT);
+  boundsBeforeOverlay = null;
+  setAnchor(restored);
+  mainWindow.setBounds(restored, true);
 });
 
 ipcMain.handle('notch:enter-wake-overlay', () => {
   if (!mainWindow) return;
+  boundsBeforeOverlay = mainWindow.getBounds();
   isContextSelecting = true;
-  const primaryDisplay = screen.getPrimaryDisplay();
-  mainWindow.setBounds(primaryDisplay.bounds, false);
+  const display = screen.getDisplayMatching(mainWindow.getBounds());
+  mainWindow.setBounds(display.bounds, false);
   // Allow mouse events to pass through so the user can interact with their desktop during wake
-  mainWindow.setIgnoreMouseEvents(true, { forward: true });
+  applyClickThrough(true);
 });
 
 ipcMain.handle('notch:exit-wake-overlay', () => {
   if (!mainWindow) return;
-  mainWindow.setIgnoreMouseEvents(false);
   isContextSelecting = false;
-  const normalBounds = calculateNotchBounds(NOTCH_WIDTH, NOTCH_HEIGHT);
-  mainWindow.setBounds(normalBounds, true);
+  // Restore the pill exactly as it was: using the fullscreen bounds here would
+  // clamp the anchor to the screen origin and lose the user's position.
+  const restored = boundsBeforeOverlay ?? resolveRestoreBounds(NOTCH_WIDTH, NOTCH_HEIGHT);
+  boundsBeforeOverlay = null;
+  setAnchor(restored);
+  mainWindow.setBounds(restored, true);
+  applyClickThrough(configManager.getConfig().clickThroughOnIdle);
 });
 
 ipcMain.handle('notch:close', () => {
@@ -219,22 +315,41 @@ ipcMain.handle('config:get', () => {
   return configManager.getConfig();
 });
 
-ipcMain.handle('config:set', (_event, patch) => {
-  const updated = configManager.setConfig(patch);
+ipcMain.handle('config:set', (_event, patch: unknown) => {
+  const sanitized = sanitizeConfigPatch(patch);
+  const updated = configManager.setConfig(sanitized);
+  if (typeof sanitized.alwaysOnTop === 'boolean' && mainWindow) {
+    mainWindow.setAlwaysOnTop(sanitized.alwaysOnTop, 'screen-saver');
+  }
+  if (typeof sanitized.clickThroughOnIdle === 'boolean') {
+    applyClickThrough(sanitized.clickThroughOnIdle && !isContextSelecting);
+  }
   return updated;
 });
 
 ipcMain.handle('config:reset', () => {
-  return configManager.resetConfig();
+  const reset = configManager.resetConfig();
+  applyClickThrough(reset.clickThroughOnIdle);
+  return reset;
 });
 
 // App Lifecycle
 app.on('second-instance', () => {
   if (mainWindow) {
     if (mainWindow.isMinimized()) mainWindow.restore();
-    mainWindow.focus();
+    if (!mainWindow.isVisible()) mainWindow.showInactive();
   }
 });
+
+/** Keep the HUD inside a real display after resolution / layout changes. */
+function revalidatePlacement() {
+  if (!mainWindow || mainWindow.isDestroyed() || isContextSelecting) return;
+  const bounds = mainWindow.getBounds();
+  const clamped = clampToDisplays(bounds.x, bounds.y, bounds.width, bounds.height, displayWorkAreas());
+  if (clamped.x !== bounds.x || clamped.y !== bounds.y) {
+    mainWindow.setBounds(clamped, false);
+  }
+}
 
 app.whenReady().then(() => {
   createMainWindow();
@@ -253,6 +368,12 @@ app.whenReady().then(() => {
     });
   }
 
+  // Display topology changes: keep the overlay reachable instead of centering
+  // over the user's own position every time Windows re-arranges monitors.
+  screen.on('display-metrics-changed', revalidatePlacement);
+  screen.on('display-added', revalidatePlacement);
+  screen.on('display-removed', revalidatePlacement);
+
   // Global hotkeys to control HUD overlay
   try {
     globalShortcut.register('CommandOrControl+Shift+Space', () => {
@@ -266,8 +387,7 @@ app.whenReady().then(() => {
         if (mainWindow.isVisible()) {
           mainWindow.hide();
         } else {
-          mainWindow.show();
-          mainWindow.focus();
+          mainWindow.showInactive();
         }
       }
     });
@@ -296,5 +416,10 @@ app.on('window-all-closed', () => {
 
 app.on('will-quit', () => {
   globalShortcut.unregisterAll();
+  if (persistTimer) {
+    clearTimeout(persistTimer);
+    persistTimer = null;
+  }
+  persistWindowPosition();
   engineSupervisor.stop().catch(() => {});
 });
