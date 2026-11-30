@@ -60,7 +60,21 @@ export const ExpandedPanel: React.FC<Props> = ({
           </div>
           <p className="sina-reason">{frame ? frame.reason : 'Waiting for telemetry...'}</p>
           {frame && (
-            <span className="sina-cov">depth coverage {Math.round(frame.coverage * 100)}%</span>
+            <div style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' }}>
+              <span className="sina-cov">depth coverage {Math.round(frame.coverage * 100)}%</span>
+              {frame.fps !== undefined && frame.fps > 0 && (
+                <span className="sina-cov" style={{ opacity: 0.85 }}>{frame.fps} fps</span>
+              )}
+              {frame.detector_model && (
+                <span className="sina-cov" style={{ opacity: 0.85 }}>det: {frame.detector_model}</span>
+              )}
+              {frame.depth_provenance && (
+                <span className="sina-cov" style={{ opacity: 0.85 }}>depth: {frame.depth_provenance}</span>
+              )}
+              {frame.camera_source && (
+                <span className="sina-cov" style={{ opacity: 0.85 }}>{frame.camera_source}</span>
+              )}
+            </div>
           )}
         </div>
       </div>

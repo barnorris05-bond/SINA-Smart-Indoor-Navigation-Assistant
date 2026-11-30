@@ -72,6 +72,7 @@ def test_publishes_one_frame_per_result(publisher):
     assert frame["scenario"] == "approaching_person"
     assert frame["depth_provider"] == "mock"
     assert frame["provenance"] == "SIMULATED"
+    assert frame["coverage"] == 0.0          # no depth frame was supplied
     assert frame["decision"] == "STOP"
     assert frame["reason"] == "person 0.9 m ahead"
     assert frame["audio_muted"] is False
@@ -79,6 +80,7 @@ def test_publishes_one_frame_per_result(publisher):
     assert frame["obstacles"] == [{
         "id": 7, "label": "person", "region": "CENTER",
         "distance_m": 0.9, "closing_mps": 0.4,
+        "track_id": 7, "bbox": [10, 20, 110, 220],
     }]
 
 
@@ -103,14 +105,44 @@ def test_alert_is_the_latest_announcement(publisher):
     assert frame["alert"] == "Slow down."
 
 
-def test_coverage_falls_back_to_full_without_a_depth_frame():
-    assert depth_coverage(None) == 1.0
+def test_obstacle_carries_risk_and_ttc_when_known(publisher):
+    det = detection()
+    det.risk_level = "HIGH"
+    det.risk_ttc_s = 1.8
+    frame = publisher.publish(result([det]))
+    assert frame["obstacles"][0]["risk_level"] == "HIGH"
+    assert frame["obstacles"][0]["ttc_s"] == 1.8
+
+
+def test_coverage_is_zero_without_a_depth_frame():
+    # No depth image means no usable depth: never a fabricated 100%.
+    assert depth_coverage(None) == 0.0
 
     class Broken:
         def get_frame(self):
             raise RuntimeError("provider exploded")
 
-    assert depth_coverage(Broken()) == 1.0
+    assert depth_coverage(Broken()) == 0.0
+
+
+def test_root_provenance_follows_depth_not_the_camera(publisher):
+    assert publisher.publish(result())["provenance"] == "SIMULATED"
+
+    class Live:
+        is_live = True
+        name = "webcam:0"
+        fps = 30.0
+
+    pub = TelemetryPublisher(scenario="__external__", depth_provider="mock",
+                             port=0, source=Live(), source_label="webcam:0")
+    try:
+        frame = pub.publish(result())
+        # A real camera frame must never promote mock depth.
+        assert frame["provenance"] == "SIMULATED"
+        assert frame["camera_provenance"] == "REAL"
+        assert frame["depth_provenance"] == "SIMULATED"
+    finally:
+        pub.stop()
 
 
 # ----------------------------------------------------------------- controls

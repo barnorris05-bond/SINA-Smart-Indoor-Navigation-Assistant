@@ -32,6 +32,10 @@ export interface Obstacle {
   region: Region;
   distance_m: number; // fused distance
   closing_mps: number; // >0 means approaching
+  track_id?: number;
+  bbox?: [number, number, number, number];
+  ttc_s?: number;
+  risk_level?: 'LOW' | 'MEDIUM' | 'HIGH' | 'CRITICAL';
 }
 
 export interface TelemetryFrame {
@@ -47,6 +51,14 @@ export interface TelemetryFrame {
   obstacles: Obstacle[];
   alert?: string | null; // text spoken (TTS) on this frame, if any
   source_label?: string | null; // set when scenario === '__external__'
+  camera_provenance?: 'REAL' | 'SIMULATED';
+  detector_provenance?: 'REAL' | 'SIMULATED' | 'UNAVAILABLE';
+  depth_provenance?: 'MEASURED' | 'ESTIMATED' | 'SIMULATED' | 'UNAVAILABLE';
+  tracking_provenance?: 'REAL' | 'SIMULATED' | 'UNAVAILABLE';
+  risk_provenance?: 'REAL' | 'ESTIMATED' | 'SIMULATED' | 'UNAVAILABLE';
+  fps?: number;
+  camera_source?: string;
+  detector_model?: string;
 }
 
 export interface Controls {
@@ -100,7 +112,7 @@ export interface SinaDesktopConfig {
   webcamIndex: string;
   scenario: string;
   depthProvider: 'mock' | 'oak' | 'monocular';
-  detector?: 'auto' | 'yolo' | 'none';
+  detector?: 'auto' | 'onnx' | 'yolo' | 'motion' | 'none';
   audioMuted: boolean;
   clickThroughOnIdle: boolean;
   alwaysOnTop: boolean;

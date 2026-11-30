@@ -74,6 +74,14 @@ def build_frame(
     alert: Optional[str] = None,
     ts: Optional[float] = None,
     source_label: Optional[str] = None,
+    camera_provenance: Optional[str] = None,
+    detector_provenance: Optional[str] = None,
+    depth_provenance: Optional[str] = None,
+    tracking_provenance: Optional[str] = None,
+    risk_provenance: Optional[str] = None,
+    fps: Optional[float] = None,
+    camera_source: Optional[str] = None,
+    detector_model: Optional[str] = None,
 ) -> Dict[str, Any]:
     """Validate and assemble one telemetry frame (the schema the frontend expects)."""
     if scenario not in SCENARIOS:
@@ -89,15 +97,22 @@ def build_frame(
     for o in obstacles:
         if o["region"] not in REGIONS:
             raise ValueError(f"unknown region: {o['region']!r}")
-        obs.append(
-            {
-                "id": o["id"],
-                "label": str(o["label"]),
-                "region": o["region"],
-                "distance_m": float(o["distance_m"]),
-                "closing_mps": float(o.get("closing_mps", 0.0)),
-            }
-        )
+        item: Dict[str, Any] = {
+            "id": o["id"],
+            "label": str(o["label"]),
+            "region": o["region"],
+            "distance_m": float(o["distance_m"]),
+            "closing_mps": float(o.get("closing_mps", 0.0)),
+        }
+        if "track_id" in o and o["track_id"] is not None:
+            item["track_id"] = int(o["track_id"])
+        if "bbox" in o and o["bbox"] is not None:
+            item["bbox"] = [int(v) for v in o["bbox"]]
+        if "ttc_s" in o and o["ttc_s"] is not None:
+            item["ttc_s"] = float(o["ttc_s"])
+        if "risk_level" in o and o["risk_level"] is not None:
+            item["risk_level"] = str(o["risk_level"])
+        obs.append(item)
 
     frame: Dict[str, Any] = {
         "seq": int(seq),
@@ -114,6 +129,22 @@ def build_frame(
     }
     if source_label is not None:
         frame["source_label"] = source_label
+    if camera_provenance is not None:
+        frame["camera_provenance"] = str(camera_provenance)
+    if detector_provenance is not None:
+        frame["detector_provenance"] = str(detector_provenance)
+    if depth_provenance is not None:
+        frame["depth_provenance"] = str(depth_provenance)
+    if tracking_provenance is not None:
+        frame["tracking_provenance"] = str(tracking_provenance)
+    if risk_provenance is not None:
+        frame["risk_provenance"] = str(risk_provenance)
+    if fps is not None:
+        frame["fps"] = round(float(fps), 1)
+    if camera_source is not None:
+        frame["camera_source"] = str(camera_source)
+    if detector_model is not None:
+        frame["detector_model"] = str(detector_model)
     return frame
 
 

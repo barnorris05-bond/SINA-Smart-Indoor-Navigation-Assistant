@@ -28,25 +28,49 @@ from utils.logger import logger
 PROVENANCE_BY_PROVIDER = {"oak": "MEASURED", "mock": "SIMULATED", "monocular": "ESTIMATED"}
 REGIONS = ("LEFT", "CENTER", "RIGHT")
 
+# Detector class -> short id shown on the HUD (never the Python class name).
+_DETECTOR_LABELS = {
+    "ONNXDetector": "onnx",
+    "YOLODetector": "yolo",
+    "MotionObstacleDetector": "motion",
+    "TruthDetector": "truth",
+    "NullDetector": "none",
+}
+
 
 def depth_coverage(provider) -> float:
     """Valid-pixel ratio of the provider's latest depth frame.
 
-    Falls back to 1.0 when there is no frame to judge, so a provider
-    without a depth image never fakes a degraded scene. A provider must
-    never break telemetry, hence the broad guard.
+    No depth frame means no usable depth, so the ratio is 0.0. A fabricated
+    100% would make an absent or failed depth stream look fully covered, which
+    is exactly the kind of false coverage the HUD must never show. A provider
+    must never break telemetry, hence the broad guard.
     """
     if provider is None or not hasattr(provider, "get_frame"):
-        return 1.0
+        return 0.0
     try:
         depth = provider.get_frame()
         if depth is None:
-            return 1.0
+            return 0.0
         from depth.validity import validate_depth_frame
 
         return float(validate_depth_frame(depth)["valid_ratio"])
     except Exception:
-        return 1.0
+        return 0.0
+
+
+def detector_label(detector) -> str:
+    """Short, stable detector id for the telemetry frame."""
+    if detector is None:
+        return "unknown"
+    name = type(detector).__name__
+    label = _DETECTOR_LABELS.get(name, name)
+    model_name = getattr(detector, "model_name", None)
+    if label == "onnx" and model_name:
+        from pathlib import Path
+
+        return f"onnx:{Path(str(model_name)).stem}"
+    return label
 
 
 class TelemetryPublisher:
@@ -58,6 +82,7 @@ class TelemetryPublisher:
         depth_provider: str,
         port: int = 0,
         provider=None,
+        detector=None,
         audio=None,
         source=None,
         host: str = "127.0.0.1",
@@ -74,6 +99,7 @@ class TelemetryPublisher:
             self._source_label = None
         self.depth_provider = depth_provider
         self._provider = provider
+        self._detector = detector
         self._audio = audio
         self._source = source
         self._lock = threading.Lock()
@@ -159,12 +185,60 @@ class TelemetryPublisher:
     def publish(self, result: FrameResult) -> Dict[str, Any]:
         """Publish one frame; returns it (also kept as ``last_frame``)."""
         self.apply_pending()
+
+        # Determine camera provenance & details
+        is_live = getattr(self._source, "is_live", False)
+        camera_provenance = "REAL" if is_live else "SIMULATED"
+        camera_source = getattr(self._source, "name", self.scenario)
+        fps = getattr(self._source, "fps", None)
+
+        # Determine detector provenance and model name
+        det_model = detector_label(self._detector)
+        if det_model == "none" or det_model == "unknown":
+            detector_provenance = "UNAVAILABLE"
+        elif det_model == "truth":
+            detector_provenance = "SIMULATED"
+        else:
+            detector_provenance = "REAL"
+        detector_model = det_model
+
+        # Determine depth provenance
+        if self.depth_provider == "oak":
+            depth_prov = "MEASURED" if getattr(self._provider, "is_depth_available", lambda: True)() else "UNAVAILABLE"
+        elif self.depth_provider == "monocular":
+            depth_prov = "ESTIMATED"
+        elif self.depth_provider == "mock":
+            depth_prov = "SIMULATED"
+        else:
+            depth_prov = "UNAVAILABLE"
+
+        # Determine tracking provenance
+        if detector_provenance == "REAL" and len(result.detections) > 0:
+            tracking_provenance = "REAL"
+        elif detector_provenance == "SIMULATED":
+            tracking_provenance = "SIMULATED"
+        else:
+            tracking_provenance = "UNAVAILABLE"
+
+        # Determine risk provenance
+        risk_provs = [d.risk_provenance for d in result.detections if getattr(d, "risk_provenance", None)]
+        if risk_provs:
+            risk_provenance = risk_provs[0]
+        else:
+            risk_provenance = "REAL" if is_live and detector_provenance == "REAL" else "SIMULATED"
+
+        # The HUD badge describes the distance data behind the decision, so it
+        # follows the depth provider exactly. A live camera with mock depth is
+        # still SIMULATED: a real frame must never promote fabricated distance
+        # to ESTIMATED/MEASURED.
+        root_provenance = depth_prov
+
         frame = build_frame(
             # Monotonic across a mid-run scenario switch (source.index restarts).
             seq=self.frames_published,
             scenario=self.scenario,
             depth_provider=self.depth_provider,
-            provenance=PROVENANCE_BY_PROVIDER.get(self.depth_provider, "UNAVAILABLE"),
+            provenance=root_provenance,
             decision=result.decision.action.name,
             reason=result.decision.reason or "",
             coverage=float(depth_coverage(self._provider)),
@@ -172,6 +246,14 @@ class TelemetryPublisher:
             obstacles=self._obstacles(result),
             alert=self._alert(result),
             source_label=self._source_label,
+            camera_provenance=camera_provenance,
+            detector_provenance=detector_provenance,
+            depth_provenance=depth_prov,
+            tracking_provenance=tracking_provenance,
+            risk_provenance=risk_provenance,
+            fps=fps,
+            camera_source=camera_source,
+            detector_model=detector_model,
         )
         self.last_frame = frame
         self.frames_published += 1
@@ -186,13 +268,28 @@ class TelemetryPublisher:
             if det.distance is None:
                 continue
             region = det.region if det.region in REGIONS else "CENTER"
-            obstacles.append({
+            obstacle: Dict[str, Any] = {
                 "id": det.track_id if det.track_id is not None else 0,
                 "label": det.label,
                 "region": region,
                 "distance_m": float(det.distance),
                 "closing_mps": float(det.closing_rate_mps or 0.0),
-            })
+            }
+            # Optional detail the HUD can show; omitted when truly absent so a
+            # missing value is never rendered as a real one.
+            if det.track_id is not None:
+                obstacle["track_id"] = int(det.track_id)
+            bbox = getattr(det, "bbox", None)
+            if bbox is not None:
+                obstacle["bbox"] = [int(bbox.x1), int(bbox.y1),
+                                    int(bbox.x2), int(bbox.y2)]
+            ttc = getattr(det, "risk_ttc_s", None)
+            if ttc is not None:
+                obstacle["ttc_s"] = float(ttc)
+            risk_level = getattr(det, "risk_level", None)
+            if risk_level is not None:
+                obstacle["risk_level"] = str(getattr(risk_level, "value", risk_level))
+            obstacles.append(obstacle)
         return obstacles
 
     @staticmethod
