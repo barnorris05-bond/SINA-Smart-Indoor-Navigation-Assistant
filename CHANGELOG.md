@@ -153,6 +153,29 @@ All notable changes to the Smart Indoor Navigation Assistant (SINA) project will
 
 ---
 
+## - 2026-11-30 (Phase 9 completion: ONNX + motion detectors, live webcam, telemetry repair, 0.3.0)
+### Added
+- **`vision/onnx_detector.py`** — YOLOv8/YOLO11 inference via OpenCV DNN (no PyTorch/Ultralytics). Model resolution (`--weights`, project root, `models/`), confidence threshold 0.35, NMS 0.45, COCO labels, bounds clamping, and decoding for **both** output layouts `(1, 84, 8400)` and `(1, 8400, 84)` incl. batch-dimension-less exports. Non-finite rows are dropped; a non-YOLO output shape raises instead of returning silent empty detections.
+- **`vision/motion_detector.py`** — MOG2 background subtraction with morphological cleanup, minimum area and minimum extent filters; reports `obstacle` regions only (movement, not identity).
+- **Detector selection** (`app/cli.py`): `--detector auto|onnx|yolo|motion|truth|none`. `auto` = `truth` for synthetic input, otherwise ONNX (model present) → YOLO (`ultralytics` importable) → motion. An explicit `--detector onnx` with no model is a clean exit-2 CLI error, not a first-frame crash.
+- **Resilient webcam** (`camera/webcam.py`): DirectShow on Windows, measured EMA FPS, frame freshness (`is_stale`), consecutive-failure reset and automatic reconnect, clean release on close.
+- **Telemetry detail**: per-obstacle `track_id`, `bbox`, `ttc_s`, `risk_level`; frame-level `camera_provenance`, `detector_provenance`, `depth_provenance`, `tracking_provenance`, `risk_provenance`, `fps`, `camera_source`, `detector_model`.
+- **`tests/test_detectors_offline.py`** — hardware-free decode tests for all three YOLO layouts, malformed output, non-finite/empty output, and motion detection on synthetic frames.
+
+### Changed
+- **Provenance honesty** (`app/telemetry.py`): the root badge follows the depth provider exactly, so a live camera with mock depth is **SIMULATED** and is never promoted by real pixels. Depth `coverage` is `0.0` when there is no depth image — the previous constant `1.0` fallback falsely reported full coverage.
+- **Telemetry detector id** is a short stable label (`onnx:yolov8n`, `motion`, `truth`) instead of a Python class name.
+- **`engineSupervisor`** no longer probes a developer-specific `~/Projects/...` path; resolution uses `SINA_ROOT`, packaged `resources/engine`, app paths, cwd and a companion `.venv`.
+- **Packaging** includes `models/**/*` in extra resources; version bumped to **0.3.0** so the 0.2.0 installers are preserved.
+
+### Verified
+- 765/765 hardware-free pytest suite (751 pre-existing + 14 detector/CLI/telemetry tests added/reworked).
+- Frontend `tsc --noEmit` + Vite production build + Electron main/preload bundles pass.
+- **Real-hardware run**: USB webcam at 640×480 (~30 fps) through ONNX `yolov8n.onnx` detected a person (0.88 conf), tracked as id 1, risk CRITICAL, published over authenticated SSE (`track_id`, `bbox`, `risk_level` present; `camera_provenance=REAL`, `depth_provenance=SIMULATED`). `/health` 200; `/telemetry` 401 without the bearer token.
+- SIMULATION-VALIDATED for distance/risk calibration and safety. **No metric distance claim is made for a webcam**; OAK-D stereo remains hardware-blocked.
+
+---
+
 ## - 2026-09-14 (Phase 12: Physical Measurement Contract & Calibration Readiness — hardware parked)
 ### Added
 - **`calibration/contract.py`** — the measured-observation contract: `check_observation()` issues explicit VALID / STALE / UNAVAILABLE / INVALID verdicts with reasons (finite + strictly positive distance; six-value provenance taxonomy; UNAVAILABLE/STALE labels can never carry a value; finite non-negative timestamp; future timestamps INVALID; staleness window default mirroring `MEASUREMENT_STALE_S`); `calibration_eligibility()` gates fit input to usable-value + independent-ground-truth pairs with per-record exclusion reasons; `accept_dataset()` separates INVALID-AUDIT-STATE (overlap / unknown provenance / unfrozen protocol → `DatasetAcceptanceError`) from INVALID-FOR-FIT (stale / unavailable / missing truth / invalid numerics → reported, never silently dropped) with an optional EXPERIMENT-TARGET coverage gate; `provenance_invariant_report()` machine-checks invariants A–G; `software_calibration_readiness()` exercises the ten software capabilities in-memory and reports the two gates explicitly separate (SOFTWARE readiness PASS ≠ hardware validation).

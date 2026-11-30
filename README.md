@@ -228,6 +228,53 @@ flags (`--scenario` / `--replay` / `--video` / `--image-dir` / `--camera`).
 
 ---
 
+## Detector selection (0.3.0)
+
+`--detector auto` resolves at plan time, never at the first frame:
+
+| Input | `auto` chooses |
+|---|---|
+| synthetic (`--scenario`, `--replay`) | `truth` (ground-truth stand-in) |
+| webcam / video / images / OAK-D | `onnx` if an ONNX model resolves, else `yolo` if `ultralytics` imports, else `motion` |
+
+Explicit values: `--detector onnx | yolo | motion | truth | none`.
+
+- **onnx** runs YOLOv8 / YOLO11 models through OpenCV DNN — no PyTorch, no
+  ultralytics. Put weights at `models/yolov8n.onnx` (see `models/README.md`) or
+  pass `--weights path/to/model.onnx`. A missing model is a clean CLI error
+  (exit 2); it is never a silent empty detection list. Both YOLO output layouts
+  (`(1, 84, 8400)` and `(1, 8400, 84)`) are decoded, with confidence threshold,
+  NMS and bounds clamping.
+- **motion** uses OpenCV MOG2 background subtraction and reports `obstacle`
+  regions. It detects *movement*, not object identity.
+- **truth** is the synthetic ground-truth stand-in and is labelled SIMULATED.
+
+Detector readiness is reported honestly in telemetry: `detector_provenance` is
+`SIMULATED` for `truth`, `UNAVAILABLE` for `none`, and `REAL` for actual frame
+detectors (onnx / yolo / motion). `detector_model` shows the short id, e.g.
+`onnx:yolov8n` or `motion`.
+
+Live webcam run with the notch HUD:
+
+```bash
+python main.py --webcam 0 --headless --telemetry-port 8765
+cd frontend && npm run electron:dev
+```
+
+Honesty rules enforced in telemetry:
+
+- the depth badge follows the depth provider, so a real camera with `--provider
+  mock` stays **SIMULATED** — a real frame never promotes fabricated distance to
+  ESTIMATED or MEASURED;
+- depth `coverage` is `0.0` when the provider has no depth image; absent depth is
+  never reported as 100% coverage;
+- per-obstacle `track_id`, `bbox`, `ttc_s` and `risk_level` are sent only when
+  actually computed, never invented.
+
+Limitations: an uncalibrated webcam cannot provide metric distance. Monocular
+values are ESTIMATED, never calibrated measurements, and the OAK-D stereo path
+still requires the physical device (see Limitations).
+
 ## The HUD (`gui/`)
 
 `render_hud(frame, state) -> np.ndarray` is a **pure function**: it copies the
@@ -400,6 +447,47 @@ Ready for validation, deliberately unvalidated so far.
    measured data has been collected and fitted.
 
 ---
+
+## Desktop packaging (0.3.0)
+
+Artifacts land in `frontend/release/` (earlier versions are preserved):
+
+- `SINA Setup 0.3.0.exe` — NSIS installer
+- `SINA 0.3.0.exe` — portable build
+- `win-unpacked/SINA.exe` — unpacked application
+
+```bash
+cd frontend
+npm run dist      # renderer + electron bundles + installer + portable
+```
+
+The package ships the renderer, the Electron main/preload bundles and the
+Python engine source under `resources/engine/` (including `gui/` and `models/`).
+
+### Python requirement (important)
+
+The packaged app does **not** embed a Python runtime. The engine supervisor
+resolves an interpreter in this order:
+
+1. `SINA_PYTHON` (explicit path);
+2. a bundled `resources/engine/sina-engine.exe`, if one was produced;
+3. a `.venv`/`venv` in the resolved `main.py`'s ancestor directories
+   (this is how a repo checkout or an unpacked build inside it finds the
+   project virtualenv);
+4. `python` / `py` on `PATH`.
+
+The chosen interpreter must have `requirements.txt` installed. On a machine
+without a prepared `PATH` Python:
+
+```bat
+set SINA_PYTHON=C:\Python313\python.exe
+```
+
+If the engine cannot start, the HUD stays in demo/stale mode and the reason is
+written to Electron's `logs/engine.log` under the app's user-data directory
+(`%LOCALAPPDATA%\SINA-Notch\logs\engine.log` on Windows). Credentials are never
+logged, and the telemetry bridge remains loopback-only with the per-run bearer
+token.
 
 ## Project layout
 
