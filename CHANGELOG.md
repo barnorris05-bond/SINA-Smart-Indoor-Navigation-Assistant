@@ -28,6 +28,10 @@ All notable changes to the Smart Indoor Navigation Assistant (SINA) project will
 ### Added
 - `docs/SINA_ELECTRON_HUD_VISUAL_ACCEPTANCE_AND_INTEGRATION_REPORT.md` and the Electron
   renderer screenshots plus `acceptance-log.json` under `docs/evidence/electron-hud/`.
+- **0.4.2 Windows release candidate**: `frontend/release/SINA Setup 0.4.2.exe` (NSIS, 158.8 MB),
+  `frontend/release/SINA 0.4.2.exe` (portable, 143.9 MB) and `win-unpacked/`, built from this
+  commit. The 0.4.1 artifacts are untouched. Install -> launch -> live telemetry -> clean exit ->
+  uninstall was executed successfully on the build machine.
 
 ---
 

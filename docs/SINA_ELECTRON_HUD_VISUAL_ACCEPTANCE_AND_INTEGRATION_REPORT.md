@@ -181,12 +181,9 @@ were only caught by running the app.
 
 ## 8. Not verified (explicitly)
 
-* **No release artifact was produced from these fixes.** `frontend/release/` still holds the
-  `0.4.1` installer, portable exe and `win-unpacked` tree, all built *before* the `fetch` fix, so
-  they contain a HUD that cannot attach to its own engine. They must not be published. Version was
-  deliberately not bumped, since bumping without rebuilding artifacts would be misleading; a
-  `0.4.2` `npm run dist` from this tree is the next step and was out of scope here (no publish or
-  push was authorised).
+* **Clean-machine installation was not tested.** The `0.4.2` artifacts were built and a real
+  install/launch/uninstall round-trip was performed on this machine (section 11), but not on a
+  fresh Windows profile without Python, Node or the repo checkout.
 * **Click-through was verified at the Win32 style level, not by clicking the desktop.** The window
   carries `WS_EX_TRANSPARENT` while collapsed, but no synthetic desktop click was injected into the
   user's session to prove it lands on the window underneath.
@@ -220,5 +217,46 @@ emergency STOP, disconnect (`STALE`), automatic engine restart and reconnect, la
 fallback and the demo→live transition were all exercised in the real Electron app, and four of the
 five defects found were blocking. The frontend is no longer a build-only artefact.
 
-Not claimed: **RELEASE VERIFIED**. The shipped `0.4.1` artifacts predate the fixes and a fresh
-signed-off build has not been produced or tested yet.
+Superseded by section 11: a `0.4.2` installer and portable exe were built from this commit and
+passed a real install -> launch -> live-telemetry -> close -> uninstall round-trip.
+
+Not claimed: **RELEASE VERIFIED** in the sense of production readiness or a clean-machine test -
+there is no code signature, and only this machine was exercised.
+
+## 11. Release candidate artifacts and installation smoke test (0.4.2)
+
+`frontend/package.json` was bumped `0.4.1` -> `0.4.2` (the 0.4.1 artifacts were left untouched) and
+`npm run dist` rebuilt the bundled runtime, renderer, Electron bundles and Windows targets from this
+commit with exit status 0 and no build errors.
+
+| Artifact | Size (bytes) | Size (MB) |
+| --- | --- | --- |
+| `frontend/release/SINA Setup 0.4.2.exe` (NSIS x64) | 166,527,021 | 158.8 |
+| `frontend/release/SINA 0.4.2.exe` (portable) | 150,895,525 | 143.9 |
+| `frontend/release/win-unpacked/` (unpacked) | — | — |
+
+Packaged-content checks: `resources/app.asar` carries `package.json` version `0.4.2` and the
+renderer bundle `dist/assets/index-*.js`; `resources/engine/app/telemetry.py` and
+`telemetry_bridge.py` ship inside the engine tree, and `resources/python/python.exe` is present so
+no system Python is required. The built renderer no longer contains any `targetAddressSpace` usage.
+
+Packaged runtime (`release/win-unpacked/SINA.exe`, evidence `20-packaged-live.png`): the window
+loaded from `app.asar`, the supervisor started the bundled engine (`/health` -> `{"ok":true}`) and
+the HUD reported `Link: Live (SINA bridge)`, `Engine: healthy (PID 37112)`,
+`Frame: 101318 (0 ms ago)` in a measured 860 px window over an 859 px panel. The 0.4.1 failure mode
+(a healthy engine shown as "Standalone demo") is gone in the packaged build.
+
+Installation smoke test, genuinely executed:
+
+1. `SINA Setup 0.4.2.exe /S` -> exit 0; installed to `%LOCALAPPDATA%\Programs\SINA`
+   (`SINA.exe`, `Uninstall SINA.exe`, Chromium resources present).
+2. Launched the installed `SINA.exe` -> window loaded
+   `%LOCALAPPDATA%\Programs\SINA\resources\app.asar\dist\index.html`, engine healthy
+   (`PID 41492`), HUD `Link: Live (SINA bridge)`, `Frame: 40368 (0 ms ago)`, decision `Slow down`,
+   860/859 px.
+3. Quit through the HUD's own IPC (`closeApp`) -> app and engine exited, no `python` process left.
+4. `Uninstall SINA.exe /S` -> exit 0; install directory removed; no processes left.
+
+Not exercised: desktop/start-menu shortcut behaviour, per-machine install, upgrade-in-place over
+0.4.1, and installation on a machine without this repository. No code-signing certificate is
+configured, so Windows SmartScreen will warn on first run.
