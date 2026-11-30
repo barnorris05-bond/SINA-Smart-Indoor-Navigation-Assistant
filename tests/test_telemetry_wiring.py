@@ -80,6 +80,7 @@ def test_publishes_one_frame_per_result(publisher):
     assert frame["obstacles"] == [{
         "id": 7, "label": "person", "region": "CENTER",
         "distance_m": 0.9, "closing_mps": 0.4,
+        "distance_provenance": "SIMULATED",
         "track_id": 7, "bbox": [10, 20, 110, 220],
     }]
 

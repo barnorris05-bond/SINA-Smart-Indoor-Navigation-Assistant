@@ -102,7 +102,12 @@ export const ExpandedPanel: React.FC<Props> = ({
               <span className="sina-obs-id">#{o.id}</span>
               <span className="sina-obs-label">{o.label}</span>
               <span className="sina-obs-region">{o.region}</span>
-              <span className="sina-obs-dist">{o.distance_m.toFixed(2)} m</span>
+              <span className="sina-obs-dist">
+                {o.distance_m.toFixed(2)} m
+                {o.distance_provenance && o.distance_provenance !== 'MEASURED'
+                  ? ` (${o.distance_provenance === 'ESTIMATED' ? 'EST' : o.distance_provenance === 'SIMULATED' ? 'SIM' : o.distance_provenance})`
+                  : ''}
+              </span>
               <span className={`sina-obs-close ${o.closing_mps > 0.05 ? 'closing' : ''}`}>
                 {o.closing_mps > 0.05 ? `${o.closing_mps.toFixed(2)} m/s` : 'static'}
               </span>

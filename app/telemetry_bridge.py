@@ -112,6 +112,8 @@ def build_frame(
             item["ttc_s"] = float(o["ttc_s"])
         if "risk_level" in o and o["risk_level"] is not None:
             item["risk_level"] = str(o["risk_level"])
+        if "distance_provenance" in o and o["distance_provenance"] is not None:
+            item["distance_provenance"] = str(o["distance_provenance"])
         obs.append(item)
 
     frame: Dict[str, Any] = {

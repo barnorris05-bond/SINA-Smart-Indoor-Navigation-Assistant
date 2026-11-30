@@ -29,9 +29,11 @@ from audio.message_builder import build_message, distance_bucket
 class Announcer:
     """Gatekeeper that converts a stream of decisions into sparse announcements."""
 
-    def __init__(self, clock=time.time) -> None:
+    def __init__(self, clock=time.time, speak_simulated_distance: bool = True) -> None:
         # Injectable clock: deterministic tests without sleeping/mocking.
         self._clock = clock
+        # Live runs disable this: a mock distance is not a measurement.
+        self.speak_simulated_distance = speak_simulated_distance
         self.last_signature: Optional[str] = None
         self.last_announce_time: float = 0.0
         self.last_priority: int = 0
@@ -46,7 +48,7 @@ class Announcer:
         Evaluate a NavigationDecision; return the text to speak, or None
         when the announcement must be suppressed.
         """
-        text, signature = build_message(decision)
+        text, signature = build_message(decision, self.speak_simulated_distance)
         now = self._clock()
         action = decision.action.name
         priority = PRIORITY_MAP.get(action, PRIORITY_DEFAULT)

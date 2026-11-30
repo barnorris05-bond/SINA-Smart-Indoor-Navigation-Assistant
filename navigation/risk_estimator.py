@@ -155,6 +155,13 @@ class RiskEstimator:
                 reasons.append(f"TTC ~{ttc:.1f}s (closing {det.closing_rate_mps:.2f}m/s)")
 
             level = self._ladder(det, ttc, reasons)
+            if det.distance_provenance != "MEASURED":
+                # The level is still computed from the best available value,
+                # but no reader may mistake it for a measured hazard.
+                reasons.append(
+                    f"distance provenance {det.distance_provenance} "
+                    "- not a calibrated measurement"
+                )
         else:
             # No usable distance: rate by what IS known, conservatively.
             provenance = "UNAVAILABLE"

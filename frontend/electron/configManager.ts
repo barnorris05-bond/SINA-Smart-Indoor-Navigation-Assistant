@@ -3,6 +3,7 @@ import fs from 'fs';
 import path from 'path';
 
 export interface SinaDesktopConfig {
+  configVersion?: number;
   telemetryPort: number;
   autoStartEngine: boolean;
   inputSource: 'synthetic' | 'webcam' | 'camera';
@@ -17,6 +18,7 @@ export interface SinaDesktopConfig {
 }
 
 const DEFAULT_CONFIG: SinaDesktopConfig = {
+  configVersion: 1,
   telemetryPort: 8765,
   autoStartEngine: true,
   inputSource: 'synthetic',
@@ -45,7 +47,24 @@ export class ConfigManager {
       if (fs.existsSync(this.configPath)) {
         const raw = fs.readFileSync(this.configPath, 'utf8');
         const parsed = JSON.parse(raw);
-        return { ...DEFAULT_CONFIG, ...parsed };
+        const merged = { ...DEFAULT_CONFIG, ...parsed };
+
+        // 0.2.0 wrote detector:'none' for webcam sources before the ONNX
+        // detector existed. That combination silently disables perception,
+        // so migrate it once instead of shipping a HUD that never detects.
+        if (parsed.configVersion === undefined) {
+          if (merged.detector === 'none' && merged.inputSource !== 'synthetic') {
+            console.log('[ConfigManager] migrating detector "none" -> "auto"');
+            merged.detector = 'auto';
+          }
+          merged.configVersion = 1;
+          try {
+            fs.writeFileSync(this.configPath, JSON.stringify(merged, null, 2), 'utf8');
+          } catch (err) {
+            console.warn('[ConfigManager] could not persist migrated config:', err);
+          }
+        }
+        return merged;
       }
     } catch (err) {
       console.warn('[ConfigManager] Failed to read config file, using defaults:', err);

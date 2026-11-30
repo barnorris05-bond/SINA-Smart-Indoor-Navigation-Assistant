@@ -12,7 +12,8 @@ import unittest
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
-SKIP_DIRS = {".git", "__pycache__", ".venv", "build", "dist"}
+SKIP_DIRS = {".git", "__pycache__", ".venv", "build", "dist",
+             ".runtime", "node_modules", "release"}
 
 # f"...{ ... " ... }"  /  f'...{ ... ' ... }'  : a quote of the SAME kind
 # opened inside the replacement field (valid only on Python >= 3.12).

@@ -30,16 +30,22 @@ class AudioManager:
     """Single entry point for spoken navigation guidance."""
 
     def __init__(self, enabled: bool = True, clock=time.time,
-                 speaker: Optional[Speaker] = None) -> None:
+                 speaker: Optional[Speaker] = None,
+                 speak_simulated_distance: bool = True) -> None:
         # clock is injectable for deterministic tests; production uses time.time.
         self.enabled = enabled
         self._clock = clock
-        self._announcer = Announcer(clock=clock)
+        self._announcer = Announcer(clock=clock,
+                                    speak_simulated_distance=speak_simulated_distance)
         self._speaker = speaker if speaker is not None else Speaker()
         self._lock = threading.Lock()
         # Every announcement that passed the gate (spoken or log-only).
         self.recent = deque(maxlen=20)
         self.announcement_count = 0
+
+    def set_simulated_distance_speech(self, enabled: bool) -> None:
+        """Live runs disable spoken mock distances (they are placeholders)."""
+        self._announcer.speak_simulated_distance = bool(enabled)
 
     # ======================================================
     # Lifecycle

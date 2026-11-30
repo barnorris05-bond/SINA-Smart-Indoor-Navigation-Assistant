@@ -95,6 +95,20 @@ function createMainWindow() {
     }
   });
 
+  // Diagnostics: a failed preload silently degrades the HUD into web mode
+  // (no engine status, no bridge token), so surface it in the log.
+  mainWindow.webContents.on('preload-error', (_event, preloadPath, error) => {
+    console.error('[Preload] failed:', preloadPath, error);
+  });
+  mainWindow.webContents.on('did-finish-load', async () => {
+    try {
+      const api = await mainWindow?.webContents.executeJavaScript('typeof window.electronAPI');
+      console.log(`[Renderer] electronAPI = ${api}`);
+    } catch (err) {
+      console.warn('[Renderer] electronAPI probe failed:', err);
+    }
+  });
+
   mainWindow.on('closed', () => {
     mainWindow = null;
   });

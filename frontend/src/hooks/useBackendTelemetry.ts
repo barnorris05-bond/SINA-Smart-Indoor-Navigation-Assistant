@@ -110,6 +110,11 @@ export function useBackendTelemetry() {
           throw new Error(`HTTP ${res.status}`);
         }
         stopSim();
+        if (modeRef.current !== 'live') {
+          // Leaving the simulator for the real bridge: simulator alerts were
+          // synthetic, so they must not sit in the live alert history.
+          setAlerts([]);
+        }
         updateMode('live');
         connectAttempts.current = 0;
 
@@ -147,10 +152,12 @@ export function useBackendTelemetry() {
         if (modeRef.current === 'live' || modeRef.current === 'stale') {
           updateMode('stale');
         } else {
-          // If we never connected initially: in Electron wait a bit longer for supervisor to finish starting
+          // If we never connected initially: in Electron wait longer for the
+          // supervisor to finish starting the engine (~10-15 s) before ever
+          // showing a simulator, so a slow start is not mistaken for a crash.
           connectAttempts.current += 1;
           const isElectron = typeof window !== 'undefined' && !!(window as any).electronAPI;
-          if (!isElectron || connectAttempts.current > 3) {
+          if (!isElectron || connectAttempts.current > 15) {
             startSim();
           }
         }

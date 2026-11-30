@@ -36,6 +36,7 @@ export interface Obstacle {
   bbox?: [number, number, number, number];
   ttc_s?: number;
   risk_level?: 'LOW' | 'MEDIUM' | 'HIGH' | 'CRITICAL';
+  distance_provenance?: 'MEASURED' | 'ESTIMATED' | 'SIMULATED' | 'UNAVAILABLE' | 'STALE';
 }
 
 export interface TelemetryFrame {

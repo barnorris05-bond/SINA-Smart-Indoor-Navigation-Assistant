@@ -50,7 +50,7 @@ def format_distance(distance_m: Optional[float]) -> str:
     return f" at {text} {unit}"
 
 
-def build_message(decision) -> Tuple[str, str]:
+def build_message(decision, speak_simulated_distance: bool = True) -> Tuple[str, str]:
     """
     Build the spoken text and state signature for a NavigationDecision.
 
@@ -63,12 +63,20 @@ def build_message(decision) -> Tuple[str, str]:
     region = decision.trigger.region if decision.trigger else ""
 
     # Only lateral moves mention the side; forward threats get "ahead".
-    dist_text = format_distance(decision.trigger.distance) if decision.trigger else ""
+    # On a live camera a SIMULATED distance is a development placeholder,
+    # so the caller can suppress the number: it must never be spoken as
+    # though it measured the user's real surroundings. Synthetic runs keep
+    # the number (the whole scene is simulated and clearly labelled).
+    spoken_distance = decision.trigger.distance if decision.trigger else None
+    if (not speak_simulated_distance and decision.trigger is not None
+            and getattr(decision.trigger, "distance_provenance", "") == "SIMULATED"):
+        spoken_distance = None
+    dist_text = format_distance(spoken_distance)
 
     template = MESSAGES.get(action, MESSAGE_DEFAULT)
     display_label = label.capitalize() if label else "Obstacle"
 
     text = template.format(label=display_label, dist=dist_text)
 
-    signature = f"{action}|{label}|{region}|{distance_bucket(decision.trigger.distance) if decision.trigger else 'none'}"
+    signature = f"{action}|{label}|{region}|{distance_bucket(spoken_distance) if decision.trigger else 'none'}"
     return text, signature

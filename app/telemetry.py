@@ -274,6 +274,9 @@ class TelemetryPublisher:
                 "region": region,
                 "distance_m": float(det.distance),
                 "closing_mps": float(det.closing_rate_mps or 0.0),
+                # Always carried: a HUD showing "1.2 m" must be able to say
+                # whether that number was measured, estimated or simulated.
+                "distance_provenance": str(det.distance_provenance),
             }
             # Optional detail the HUD can show; omitted when truly absent so a
             # missing value is never rendered as a real one.
