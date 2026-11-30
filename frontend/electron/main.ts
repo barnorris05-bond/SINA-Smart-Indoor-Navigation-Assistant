@@ -6,6 +6,8 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 import fs from 'fs';
+import { ConfigManager } from './configManager';
+import { EngineSupervisor } from './engineSupervisor';
 
 // Set application identity explicitly
 app.name = 'SINA Notch';
@@ -24,6 +26,9 @@ const gotTheLock = app.requestSingleInstanceLock();
 if (!gotTheLock) {
   app.exit(0);
 }
+
+const configManager = new ConfigManager();
+const engineSupervisor = new EngineSupervisor();
 
 let mainWindow: BrowserWindow | null = null;
 let isContextSelecting = false;
@@ -178,6 +183,37 @@ ipcMain.handle('notch:open-url', async (_event, url: string) => {
   }
 });
 
+// Engine Supervisor IPC Handlers
+ipcMain.handle('engine:get-status', () => {
+  return engineSupervisor.getStatus();
+});
+
+ipcMain.handle('engine:start', async () => {
+  return engineSupervisor.start(configManager.getConfig());
+});
+
+ipcMain.handle('engine:stop', async () => {
+  return engineSupervisor.stop();
+});
+
+ipcMain.handle('engine:restart', async () => {
+  return engineSupervisor.restart(configManager.getConfig());
+});
+
+// Desktop Configuration IPC Handlers
+ipcMain.handle('config:get', () => {
+  return configManager.getConfig();
+});
+
+ipcMain.handle('config:set', (_event, patch) => {
+  const updated = configManager.setConfig(patch);
+  return updated;
+});
+
+ipcMain.handle('config:reset', () => {
+  return configManager.resetConfig();
+});
+
 // App Lifecycle
 app.on('second-instance', () => {
   if (mainWindow) {
@@ -188,6 +224,20 @@ app.on('second-instance', () => {
 
 app.whenReady().then(() => {
   createMainWindow();
+
+  // Forward engine status changes to renderer window
+  engineSupervisor.onStatusChange((status) => {
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.webContents.send('engine:status-change', status);
+    }
+  });
+
+  // Auto-start Python engine if configured
+  if (configManager.getConfig().autoStartEngine) {
+    engineSupervisor.start(configManager.getConfig()).catch((err) => {
+      console.warn('[EngineSupervisor] Auto-start engine failed:', err);
+    });
+  }
 
   // Global hotkeys to control HUD overlay
   try {
@@ -232,4 +282,5 @@ app.on('window-all-closed', () => {
 
 app.on('will-quit', () => {
   globalShortcut.unregisterAll();
+  engineSupervisor.stop().catch(() => {});
 });

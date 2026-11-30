@@ -1,6 +1,6 @@
 import React from 'react';
-import type { Decision, NotchDiagnostics, Provenance } from '../types/notch';
-import { ChevronDown, ChevronUp, Info } from 'lucide-react';
+import type { Decision, EngineStatus, NotchDiagnostics, Provenance } from '../types/notch';
+import { ChevronDown, ChevronUp, Info, RefreshCw } from 'lucide-react';
 
 export const DECISION_LABEL: Record<Decision, string> = {
   CONTINUE: 'Continue',
@@ -39,6 +39,8 @@ interface DiagnosticsBarProps {
   onCollapse: () => void;
   onToggleDiagnostics: () => void;
   isDiagnosticOpen: boolean;
+  engineStatus?: EngineStatus | null;
+  onRestartEngine?: () => void;
 }
 
 export const StateIndicator: React.FC<DiagnosticsBarProps> = ({
@@ -46,6 +48,8 @@ export const StateIndicator: React.FC<DiagnosticsBarProps> = ({
   onCollapse,
   onToggleDiagnostics,
   isDiagnosticOpen,
+  engineStatus,
+  onRestartEngine,
 }) => (
   <div className="state-indicator-root">
     <div className="controls-row">
@@ -73,6 +77,15 @@ export const StateIndicator: React.FC<DiagnosticsBarProps> = ({
                   : 'Connecting...'}
           </span>
         </div>
+        {engineStatus && (
+          <div className="diagnostic-item">
+            <span className="diag-label">Engine:</span>
+            <span className={`diag-value ${engineStatus.state === 'healthy' ? 'granted' : engineStatus.state === 'crashed' ? 'dormant' : 'highlight'}`}>
+              {engineStatus.state}
+              {engineStatus.pid ? ` (PID: ${engineStatus.pid})` : engineStatus.isExternal ? ' (External)' : ''}
+            </span>
+          </div>
+        )}
         <div className="diagnostic-item">
           <span className="diag-label">Endpoint:</span>
           <span className="diag-value" style={{ fontSize: '9px' }}>{diagnostics.endpoint}</span>
@@ -98,23 +111,36 @@ export const StateIndicator: React.FC<DiagnosticsBarProps> = ({
             : 'Simulated telemetry. Start SINA with --telemetry-port 8765 for live data.'}
         </div>
         {typeof window !== 'undefined' && !!window.electronAPI && (
-          <div style={{ marginTop: '8px', display: 'flex', gap: '6px' }}>
-            <button
-              className="micro-pill-btn"
-              style={{ flex: 1, justifyContent: 'center' }}
-              onClick={() => window.electronAPI?.minimizeApp?.()}
-              title="Minimize HUD"
-            >
-              Minimize
-            </button>
-            <button
-              className="micro-pill-btn"
-              style={{ flex: 1, justifyContent: 'center', borderColor: 'var(--border-emergency)' }}
-              onClick={() => window.electronAPI?.closeApp()}
-              title="Quit SINA Notch"
-            >
-              Quit
-            </button>
+          <div style={{ marginTop: '8px', display: 'flex', flexDirection: 'column', gap: '6px' }}>
+            {onRestartEngine && (
+              <button
+                className="micro-pill-btn"
+                style={{ width: '100%', justifyContent: 'center', gap: '6px' }}
+                onClick={onRestartEngine}
+                title="Restart Python Perception Engine"
+              >
+                <RefreshCw className="w-3 h-3" />
+                <span>Restart Engine</span>
+              </button>
+            )}
+            <div style={{ display: 'flex', gap: '6px' }}>
+              <button
+                className="micro-pill-btn"
+                style={{ flex: 1, justifyContent: 'center' }}
+                onClick={() => window.electronAPI?.minimizeApp?.()}
+                title="Minimize HUD"
+              >
+                Minimize
+              </button>
+              <button
+                className="micro-pill-btn"
+                style={{ flex: 1, justifyContent: 'center', borderColor: 'var(--border-emergency)' }}
+                onClick={() => window.electronAPI?.closeApp()}
+                title="Quit SINA Notch"
+              >
+                Quit
+              </button>
+            </div>
           </div>
         )}
       </div>

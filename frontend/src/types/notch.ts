@@ -81,6 +81,31 @@ export interface DisplayBounds {
   height: number;
 }
 
+export type EngineState = 'stopped' | 'starting' | 'healthy' | 'degraded' | 'crashed' | 'stopping';
+
+export interface EngineStatus {
+  state: EngineState;
+  pid: number | null;
+  port: number;
+  token: string | null;
+  uptimeSeconds: number;
+  lastError: string | null;
+  isExternal: boolean;
+}
+
+export interface SinaDesktopConfig {
+  telemetryPort: number;
+  autoStartEngine: boolean;
+  inputSource: 'synthetic' | 'webcam' | 'camera';
+  webcamIndex: string;
+  scenario: string;
+  depthProvider: 'mock' | 'oak' | 'monocular';
+  audioMuted: boolean;
+  clickThroughOnIdle: boolean;
+  alwaysOnTop: boolean;
+  savedWindowPos: { x: number; y: number } | null;
+}
+
 export interface ElectronAPI {
   resizeWindow: (width: number, height: number, animated?: boolean) => Promise<void>;
   setIgnoreMouseEvents: (ignore: boolean, forward?: boolean) => Promise<void>;
@@ -94,6 +119,18 @@ export interface ElectronAPI {
   onStateTrigger: (callback: (action: string) => void) => () => void;
   getDisplayBounds: () => Promise<DisplayBounds>;
   openUrl: (url: string) => Promise<{ success: boolean; url?: string; error?: string }>;
+  engine: {
+    getStatus: () => Promise<EngineStatus>;
+    start: () => Promise<EngineStatus>;
+    stop: () => Promise<void>;
+    restart: () => Promise<EngineStatus>;
+    onStatusChange: (callback: (status: EngineStatus) => void) => () => void;
+  };
+  config: {
+    get: () => Promise<SinaDesktopConfig>;
+    set: (patch: Partial<SinaDesktopConfig>) => Promise<SinaDesktopConfig>;
+    reset: () => Promise<SinaDesktopConfig>;
+  };
 }
 
 declare global {

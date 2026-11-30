@@ -4,6 +4,19 @@ All notable changes to the Smart Indoor Navigation Assistant (SINA) project will
 
 ---
 
+## - 2026-11-30 (Complete System Integration, Engine Lifecycle Supervision & Windows Installer Release)
+### Added
+- **Python Engine Supervisor (`engineSupervisor.ts`)**: Built-in process manager for Electron desktop mode. Automatically discovers Python runtime (virtual environment, system interpreter, or bundled binary), launches the SINA backend headless pipeline with cryptographically secure session tokens, verifies bridge health via `/health`, monitors process state, and guarantees clean termination (zero orphaned processes or locked camera handles).
+- **Central Desktop Configuration Manager (`configManager.ts`)**: Manages desktop preferences (camera selection, resolution, depth provider, scenario, audio mute, window positioning, always-on-top, auto-start) persisted in `%LOCALAPPDATA%/SINA-Notch/sina-config.json`.
+- **Dynamic Bridge Authentication Injection (`backendApi.ts`)**: Securely synchronizes dynamic loopback tokens and ports from Electron to the renderer via IPC without exposing secrets in logs or public web environments.
+- **HUD Engine Supervisor Controls (`StateIndicator.tsx`)**: Added real-time engine health, supervisor PID status, and one-click restart controls to the HUD diagnostics panel.
+- **Windows Packaging & Installers**: Configured `electron-builder` producing:
+  - `frontend/release/SINA Setup 0.1.0.exe` (90.5 MB NSIS installer with desktop/start-menu shortcuts and uninstaller)
+  - `frontend/release/SINA 0.1.0.exe` (82.2 MB portable single-file executable)
+  - `frontend/release/win-unpacked/` (unpacked directory distribution)
+
+---
+
 ## - 2026-11-29 (Ambient Liquid Glass HUD Restoration & Transparent Desktop Overlay)
 ### Fixed
 - **Web Canvas Transparency Root Cause**: Resolved blank white canvas on Vercel deployment caused by `background: transparent !important` inheriting default browser canvas `#ffffff`. Separated platform contexts: browser sessions now load an ambient spatial obsidian environment (`#07080a` with liquid-glass mesh highlights), while Electron desktop sessions retain 100% native OS desktop transparency.

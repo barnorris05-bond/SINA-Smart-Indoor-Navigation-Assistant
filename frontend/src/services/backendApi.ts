@@ -11,6 +11,14 @@ import type { Controls } from '../types/notch';
 
 const DEFAULT_BASE = 'http://127.0.0.1:8765';
 
+let dynamicBaseUrl: string | null = null;
+let dynamicToken: string | null = null;
+
+export const setDynamicBridgeConfig = (baseUrl: string | null, token: string | null) => {
+  if (baseUrl) dynamicBaseUrl = baseUrl.replace(/\/+$/, '');
+  if (token) dynamicToken = token;
+};
+
 export const isLoopbackOrigin = (): boolean => {
   if (typeof window === 'undefined') return true;
   const h = window.location.hostname;
@@ -18,6 +26,7 @@ export const isLoopbackOrigin = (): boolean => {
 };
 
 export const getBaseUrl = (): string => {
+  if (dynamicBaseUrl) return dynamicBaseUrl;
   if (typeof window === 'undefined') return DEFAULT_BASE;
   const searchParams = new URLSearchParams(window.location.search);
   const fromQuery = searchParams.get('bridge');
@@ -30,6 +39,7 @@ export const getBaseUrl = (): string => {
 };
 
 export const getAuthToken = (): string | null => {
+  if (dynamicToken) return dynamicToken;
   if (typeof window === 'undefined') return null;
   const searchParams = new URLSearchParams(window.location.search);
   return searchParams.get('token') ||

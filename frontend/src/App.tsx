@@ -5,13 +5,13 @@ import { useBackendTelemetry } from './hooks/useBackendTelemetry';
 import { useAlertWaveform } from './hooks/useAlertWaveform';
 import { useWakeLock } from './hooks/useWakeLock';
 import { useSpatialAudio } from './hooks/useSpatialAudio';
-import { getTelemetryUrl } from './services/backendApi';
+import { getTelemetryUrl, setDynamicBridgeConfig } from './services/backendApi';
 import { Notch } from './components/Notch';
 import { ExpandedPanel } from './components/ExpandedPanel';
 import { StateIndicator } from './components/StateIndicator';
 import { LiquidWakeOverlay } from './components/LiquidWakeOverlay';
 import { AriaAnnouncer } from './components/AriaAnnouncer';
-import type { NotchDiagnostics } from './types/notch';
+import type { EngineStatus, NotchDiagnostics } from './types/notch';
 import { SCENARIOS } from './types/notch';
 import {
   Compass,
@@ -52,6 +52,32 @@ export const App: React.FC = () => {
 
   const [isWakingUp, setIsWakingUp] = useState(isElectron);
   const [clickThroughLocked, setClickThroughLocked] = useState(false);
+  const [engineStatus, setEngineStatus] = useState<EngineStatus | null>(null);
+
+  // Sync with Electron Engine Supervisor when running in desktop mode
+  useEffect(() => {
+    if (!window.electronAPI?.engine) return;
+    window.electronAPI.engine.getStatus().then((status) => {
+      setEngineStatus(status);
+      if (status.port) {
+        setDynamicBridgeConfig(`http://127.0.0.1:${status.port}`, status.token);
+      }
+    }).catch(() => {});
+
+    const unsubscribe = window.electronAPI.engine.onStatusChange((status) => {
+      setEngineStatus(status);
+      if (status.port) {
+        setDynamicBridgeConfig(`http://127.0.0.1:${status.port}`, status.token);
+      }
+    });
+    return () => unsubscribe();
+  }, []);
+
+  const handleRestartEngine = useCallback(() => {
+    if (window.electronAPI?.engine) {
+      window.electronAPI.engine.restart().catch(console.error);
+    }
+  }, []);
 
   // Set platform class on document.body for CSS separation
   useEffect(() => {
@@ -180,6 +206,8 @@ export const App: React.FC = () => {
               onCollapse={collapse}
               onToggleDiagnostics={() => setDiagnosticOpen(!diagnosticOpen)}
               isDiagnosticOpen={diagnosticOpen}
+              engineStatus={engineStatus}
+              onRestartEngine={isElectron ? handleRestartEngine : undefined}
             />
           </div>
         </>

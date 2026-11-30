@@ -44,6 +44,26 @@ const electronAPI: ElectronAPI = {
   openUrl: (url: string) => {
     return ipcRenderer.invoke('notch:open-url', url);
   },
+  engine: {
+    getStatus: () => ipcRenderer.invoke('engine:get-status'),
+    start: () => ipcRenderer.invoke('engine:start'),
+    stop: () => ipcRenderer.invoke('engine:stop'),
+    restart: () => ipcRenderer.invoke('engine:restart'),
+    onStatusChange: (callback: (status: any) => void) => {
+      const handler = (_event: Electron.IpcRendererEvent, status: any) => {
+        callback(status);
+      };
+      ipcRenderer.on('engine:status-change', handler);
+      return () => {
+        ipcRenderer.removeListener('engine:status-change', handler);
+      };
+    },
+  },
+  config: {
+    get: () => ipcRenderer.invoke('config:get'),
+    set: (patch: any) => ipcRenderer.invoke('config:set', patch),
+    reset: () => ipcRenderer.invoke('config:reset'),
+  },
 };
 
 contextBridge.exposeInMainWorld('electronAPI', electronAPI);
