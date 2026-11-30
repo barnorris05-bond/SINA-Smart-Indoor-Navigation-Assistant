@@ -464,30 +464,45 @@ npm run dist      # renderer + electron bundles + installer + portable
 The package ships the renderer, the Electron main/preload bundles and the
 Python engine source under `resources/engine/` (including `gui/` and `models/`).
 
-### Python requirement (important)
+### Bundled Python runtime (0.4.0)
 
-The packaged app does **not** embed a Python runtime. The engine supervisor
-resolves an interpreter in this order:
+0.4.0 **ships its own Python runtime**, so a clean Windows machine needs no
+Python install and no `pip install`. `resources/python/` is a python.org
+embeddable distribution (3.13.9) with `numpy`, `opencv-python` and `pyttsx3`
+installed into `Lib/site-packages`.
 
-1. `SINA_PYTHON` (explicit path);
-2. a bundled `resources/engine/sina-engine.exe`, if one was produced;
-3. a `.venv`/`venv` in the resolved `main.py`'s ancestor directories
-   (this is how a repo checkout or an unpacked build inside it finds the
-   project virtualenv);
-4. `python` / `py` on `PATH`.
+Build it once (idempotent; ~70 MB, gitignored):
 
-The chosen interpreter must have `requirements.txt` installed. On a machine
-without a prepared `PATH` Python:
-
-```bat
-set SINA_PYTHON=C:\Python313\python.exe
+```bash
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts/prepare-runtime.ps1
+cd frontend && npm run dist
 ```
+
+`npm run dist` and `npm run package` call the script automatically, so the
+runtime is present in every build. The supervisor resolves an interpreter in
+this order:
+
+1. `SINA_PYTHON` (explicit override, e.g. a developer venv);
+2. a bundled `resources/engine/sina-engine.exe`, if one was produced;
+3. the bundled `resources/python/python.exe`;
+4. a `.venv`/`venv` in the resolved `main.py`'s ancestor directories
+   (repo checkout / unpacked build);
+5. `python` / `py` on `PATH`.
+
+Because the engine imports its own tree explicitly, an embedded runtime's
+isolated `sys.path` is not a problem (see `main.py`).
 
 If the engine cannot start, the HUD stays in demo/stale mode and the reason is
 written to Electron's `logs/engine.log` under the app's user-data directory
 (`%LOCALAPPDATA%\SINA-Notch\logs\engine.log` on Windows). Credentials are never
 logged, and the telemetry bridge remains loopback-only with the per-run bearer
 token.
+
+### Engine lifecycle
+
+The supervisor passes `--parent-pid`; the engine exits within ~2 s if Electron
+disappears without running its cleanup hooks, so a forced kill cannot leave a
+Python process holding the camera. Normal quit kills the process tree.
 
 ## Project layout
 

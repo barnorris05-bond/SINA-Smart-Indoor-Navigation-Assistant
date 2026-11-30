@@ -153,6 +153,30 @@ All notable changes to the Smart Indoor Navigation Assistant (SINA) project will
 
 ---
 
+## - 2026-11-30 (0.4.0: bundled Python runtime, orphan watchdog, provenance in speech/HUD, overlay acceptance)
+### Added
+- **Bundled Python runtime** (`scripts/prepare-runtime.ps1`, `.runtime/`, packaged as `resources/python/`): python.org embeddable 3.13.9 + numpy/opencv/pyttsx3, resolved ahead of any system Python. The packaged desktop app now starts its engine on a machine with no Python installed; `npm run dist`/`package` prepare it automatically.
+- **Parent-death watchdog** (`utils/parent_watchdog.py`, `--parent-pid`): the engine exits within ~2 s when Electron dies without cleanup. Verified by `taskkill /F` on the Electron main only → 0 engine processes, port closed.
+- **Per-obstacle `distance_provenance`** in telemetry + HUD (`1.9 m (SIM)`), so a displayed distance always states whether it was measured, estimated or simulated.
+- **Config migration** (`configVersion`): 0.2.0's persisted `detector:"none"` + webcam silently disabled all perception; it now migrates to `auto` once.
+- **Preload diagnostics** in main: `preload-error` and a `typeof window.electronAPI` probe are logged.
+- **Tests**: parent watchdog, audio provenance policy (simulated distances are not spoken on live runs), and repo-hygiene exclusions for `.runtime`.
+
+### Changed
+- **Speech honesty**: on a live source with mock depth the engine no longer speaks the fabricated distance (“Person ahead”, not “Person at 1 meter”); synthetic demos keep the number. A startup warning states that live+mock distances are SIMULATED.
+- **Risk reasons** state the distance provenance whenever it is not MEASURED.
+- **Simulator teardown**: when the renderer reaches the real bridge it clears simulator alerts, and in Electron it waits ~15 connection attempts before ever showing the simulator, so engine startup is not mistaken for a crash.
+- **`main.py`** inserts its own directory on `sys.path` (required by isolated embedded runtimes).
+- Electron version 0.4.0; 0.1.0–0.3.0 artifacts preserved.
+
+### Verified
+- 774/774 hardware-free pytest suite; `tsc --noEmit` + Vite + esbuild pass.
+- Packaged app launched from `win-unpacked`: supervisor used `resources\python\python.exe`, `/health` ok, live webcam + ONNX telemetry.
+- **Overlay acceptance (pixels, not assumption)**: with a maximized white window behind the app, the notch’s transparent margin sampled `(255,255,255)` while the panel sampled `(35,35,36)`; window is `WS_EX_TOPMOST`, `visible=true`. Transparency and always-on-top are therefore measured, not inferred.
+- OAK-D stereo and calibrated distance remain unvalidated.
+
+---
+
 ## - 2026-11-30 (Phase 9 completion: ONNX + motion detectors, live webcam, telemetry repair, 0.3.0)
 ### Added
 - **`vision/onnx_detector.py`** — YOLOv8/YOLO11 inference via OpenCV DNN (no PyTorch/Ultralytics). Model resolution (`--weights`, project root, `models/`), confidence threshold 0.35, NMS 0.45, COCO labels, bounds clamping, and decoding for **both** output layouts `(1, 84, 8400)` and `(1, 8400, 84)` incl. batch-dimension-less exports. Non-finite rows are dropped; a non-YOLO output shape raises instead of returning silent empty detections.
