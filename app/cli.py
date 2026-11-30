@@ -91,9 +91,10 @@ def build_parser() -> argparse.ArgumentParser:
                    help="stop after N frames")
 
     d = p.add_argument_group("detection / depth")
-    d.add_argument("--detector", choices=("auto", "yolo", "truth", "none"),
+    d.add_argument("--detector", choices=("auto", "onnx", "yolo", "motion", "truth", "none"),
                    default="auto",
-                   help="auto = truth for synthetic input, yolo otherwise")
+                   help="auto = truth for synthetic, onnx/yolo/motion for live; "
+                        "explicit: onnx, yolo, motion, truth, none")
     d.add_argument("--weights", metavar="PATH", default=DEFAULT_WEIGHTS,
                    help="YOLO weights; relative paths resolve against the project "
                         "root (default: %(default)s)")
@@ -175,10 +176,30 @@ def plan_run(args: argparse.Namespace) -> RunPlan:
 
     detector = args.detector
     if detector == "auto":
-        detector = "truth" if kind == "synthetic" else "yolo"
+        if kind == "synthetic":
+            detector = "truth"
+        else:
+            from vision.onnx_detector import resolve_onnx_model
+            onnx_path = resolve_onnx_model(args.weights if args.weights.endswith(".onnx") else None)
+            if onnx_path:
+                detector = "onnx"
+            else:
+                try:
+                    import ultralytics  # noqa: F401
+                    detector = "yolo"
+                except ImportError:
+                    detector = "motion"
     if detector == "truth" and kind != "synthetic":
         raise CliError("--detector truth only works with synthetic input "
-                       "(--scenario/--replay); use --detector yolo")
+                       "(--scenario/--replay); use --detector auto, onnx or yolo")
+    if detector == "onnx":
+        # Fail at plan time with a one-line message instead of starting the
+        # engine and crashing on the first frame (the supervisor would report
+        # a healthy bridge for a detector that can never run).
+        from vision.onnx_detector import resolve_onnx_model
+        if not resolve_onnx_model(args.weights if args.weights.endswith(".onnx") else None):
+            raise CliError("--detector onnx needs an ONNX model file; put one in models/ "
+                           "(e.g. models/yolov8n.onnx) or pass --weights path/to/model.onnx")
 
     mock_mode = None if args.mock_mode == "auto" else args.mock_mode
     if args.provider == "oak" and mock_mode is not None:
@@ -223,6 +244,13 @@ def make_detector(plan: RunPlan, weights: str) -> ObjectDetector:
         return TruthDetector()
     if plan.detector == "none":
         return NullDetector()
+    if plan.detector == "motion":
+        from vision.motion_detector import MotionObstacleDetector
+        return MotionObstacleDetector()
+    if plan.detector == "onnx":
+        from vision.onnx_detector import ONNXDetector
+        model_path = weights if weights.endswith(".onnx") else None
+        return ONNXDetector(model_path=model_path)
     return YOLODetector(weights)
 
 
@@ -301,6 +329,7 @@ def execute(args: argparse.Namespace, plan: RunPlan) -> int:
                 source_label=_tp_source_label,
                 depth_provider=plan.provider,
                 provider=provider,
+                detector=detector,
                 audio=audio,
                 source=source,
                 port=plan.telemetry_port,

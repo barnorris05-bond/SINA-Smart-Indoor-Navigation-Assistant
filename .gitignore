@@ -47,3 +47,6 @@ frontend/*.log
 
 # Generated test artifacts
 test_camera.jpg
+
+# Optional ONNX detector weights (downloaded, ~13 MB; see models/README.md)
+models/*.onnx

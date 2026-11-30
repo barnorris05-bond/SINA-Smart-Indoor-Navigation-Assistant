@@ -49,14 +49,42 @@ class TestPlanValidation(unittest.TestCase):
     def test_no_audio_selects_log_only(self):
         self.assertEqual(plan("--no-audio").audio_mode, "console")
 
-    def test_video_and_image_dir_default_to_yolo_and_config_mock_mode(self):
+    @staticmethod
+    def plan_detector(onnx_path, ultralytics, *argv):
+        """Plan a run with a deterministic auto-detector environment."""
+        modules = {"ultralytics": mock.MagicMock() if ultralytics else None}
+        with mock.patch("vision.onnx_detector.resolve_onnx_model",
+                        return_value=onnx_path), \
+                mock.patch.dict(sys.modules, modules):
+            return plan(*argv)
+
+    def test_video_and_image_dir_default_to_auto_detector_and_config_mock_mode(self):
+        # `auto` now resolves to a real detector at plan time (onnx when a
+        # model is present, yolo when ultralytics is importable, motion
+        # otherwise); mock_mode still comes from config, never forced.
         for flag in ("--video", "--image-dir"):
             p = plan(flag, "x")
-            self.assertEqual((p.detector, p.mock_mode), ("yolo", None))
+            self.assertIn(p.detector, ("onnx", "yolo", "motion"))
+            self.assertIsNone(p.mock_mode)
 
     def test_camera_with_mock_depth(self):
-        p = plan("--camera")
-        self.assertEqual((p.source_kind, p.provider, p.detector), ("camera", "mock", "yolo"))
+        p = self.plan_detector("models/yolov8n.onnx", False, "--camera")
+        self.assertEqual((p.source_kind, p.provider, p.detector),
+                         ("camera", "mock", "onnx"))
+
+    def test_auto_detector_falls_back_to_yolo_without_an_onnx_model(self):
+        self.assertEqual(self.plan_detector(None, True, "--camera").detector, "yolo")
+
+    def test_auto_detector_falls_back_to_motion_without_onnx_or_ultralytics(self):
+        self.assertEqual(self.plan_detector(None, False, "--camera").detector, "motion")
+
+    def test_motion_detector_is_accepted_for_live_sources(self):
+        self.assertEqual(plan("--camera", "--detector", "motion").detector, "motion")
+
+    def test_explicit_onnx_without_a_model_is_a_clean_cli_error(self):
+        with mock.patch("vision.onnx_detector.resolve_onnx_model", return_value=None):
+            with self.assertRaises(CliError):
+                plan("--camera", "--detector", "onnx")
 
     def test_provider_oak_implies_camera(self):
         p = plan("--provider", "oak")

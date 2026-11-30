@@ -30,6 +30,36 @@ models/
   yolo11s-custom.pt     # gitignored if large - see .gitignore
 ```
 
+## ONNX detector (`--detector onnx`, 0.3.0)
+
+`vision/onnx_detector.py` runs YOLOv8/YOLO11 exports through OpenCV DNN only.
+It resolves the same way as YOLO weights, looking for:
+
+1. an absolute `--weights` path ending in `.onnx`;
+2. `<project root>/<name>`;
+3. `models/<name>`.
+
+Recommended placement:
+
+```text
+models/
+  yolov8n.onnx     # ~12.8 MB, gitignored (see .gitignore)
+```
+
+Export an Ultralytics checkpoint with imgsz 640:
+
+```bash
+python -c "from ultralytics import YOLO; YOLO('yolo11n.pt').export(format='onnx', imgsz=640)"
+```
+
+A missing file is a hard CLI error (`error: --detector onnx needs an ONNX model
+file ...`, exit 2). `--detector auto` silently prefers ONNX when the file is
+present, otherwise YOLO (if `ultralytics` imports), otherwise motion detection.
+
+`MOTION` fallback needs no weights at all but only reports *moving regions*; it
+is not object recognition. The packaged desktop app bundles `models/` when the
+file exists at build time.
+
 ## Weights are not required offline
 
 Synthetic scenarios use the ground-truth stand-in detector:
