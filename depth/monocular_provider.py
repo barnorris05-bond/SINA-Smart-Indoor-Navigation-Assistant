@@ -138,9 +138,53 @@ class MonocularDepthProvider(DepthProvider):
         label: Optional[str] = None,
         now: Optional[float] = None,
     ) -> DepthMeasurement:
-        depth_map = self._ensure_depth_map()
         timestamp = now if now is not None else self._clock()
+        if self._latest_rgb is None:
+            return DepthMeasurement(
+                distance_m=None,
+                provenance=DistanceProvenance.UNAVAILABLE,
+                source=self.name,
+                reason="no monocular frame ingested",
+                timestamp=timestamp,
+            )
+
+        depth_map = self._ensure_depth_map()
         if depth_map is None:
+            # Fallback: pinhole geometric distance estimator when depth map model is absent
+            if bbox is not None and frame_shape is not None:
+                H_frame = frame_shape[0] if frame_shape[0] > 0 else 480
+                x1, y1, x2, y2 = bbox
+                box_h = max(10, y2 - y1)
+                # Typical indoor object heights in meters
+                height_map = {
+                    "person": 1.70,
+                    "chair": 0.85,
+                    "couch": 0.85,
+                    "bed": 0.80,
+                    "dining table": 0.75,
+                    "table": 0.75,
+                    "desk": 0.75,
+                    "door": 2.00,
+                    "bottle": 0.25,
+                    "cup": 0.15,
+                    "laptop": 0.25,
+                    "backpack": 0.50,
+                    "suitcase": 0.55,
+                    "obstacle": 0.70,
+                }
+                real_height = height_map.get(label.lower() if label else "obstacle", 0.70)
+                # Pinhole focal length assuming standard ~60 deg vertical FOV
+                f_y = float(H_frame) / 1.1547
+                dist = (f_y * real_height / float(box_h)) * self._scale
+                dist = max(0.3, min(12.0, float(dist)))
+                return DepthMeasurement(
+                    distance_m=round(dist, 2),
+                    provenance=DistanceProvenance.ESTIMATED,
+                    source=f"{self.name}:pinhole",
+                    reason=None,
+                    timestamp=timestamp,
+                )
+
             return DepthMeasurement(
                 distance_m=None,
                 provenance=DistanceProvenance.UNAVAILABLE,

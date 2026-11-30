@@ -129,7 +129,6 @@ export class EngineSupervisor {
       path.join(process.resourcesPath || '', 'engine', 'main.py'),
       path.resolve(app.getAppPath(), '../main.py'),
       path.resolve(app.getAppPath(), 'main.py'),
-      userProfile ? path.join(userProfile, 'Projects', 'SINA-Smart-Indoor-Navigation-Assistant', 'main.py') : '',
       path.resolve(app.getAppPath(), '../../main.py'),
       path.resolve(process.cwd(), 'main.py'),
       path.resolve(process.cwd(), '../main.py'),
@@ -159,6 +158,29 @@ export class EngineSupervisor {
       }
     }
 
+    // 2b. Walk up from the resolved entry point. A repo checkout (or the
+    //     unpacked build inside it) keeps its virtualenv at the project root,
+    //     which is the intended interpreter for that tree. No path is
+    //     hardcoded here: the entry's own ancestors are searched.
+    if (foundEntry) {
+      let dir = path.dirname(foundEntry);
+      for (let depth = 0; depth < 6; depth++) {
+        for (const venvName of ['.venv', 'venv']) {
+          const candidate = path.join(dir, venvName, 'Scripts', 'python.exe');
+          if (fs.existsSync(candidate)) {
+            return {
+              pythonPath: path.resolve(candidate),
+              entryPath: path.resolve(foundEntry),
+              isBundledExe: false,
+            };
+          }
+        }
+        const parent = path.dirname(dir);
+        if (parent === dir) break;
+        dir = parent;
+      }
+    }
+
     // 3. Fallback Python executable search if companion virtualenv was not found
     if (foundPython === 'python') {
       const candidatePythons: string[] = [];
@@ -167,7 +189,6 @@ export class EngineSupervisor {
       }
       candidatePythons.push(
         path.resolve(app.getAppPath(), '../.venv/Scripts/python.exe'),
-        userProfile ? path.join(userProfile, 'Projects', 'SINA-Smart-Indoor-Navigation-Assistant', '.venv', 'Scripts', 'python.exe') : '',
         path.resolve(process.cwd(), '.venv/Scripts/python.exe'),
         'python',
         'py'
@@ -233,17 +254,22 @@ export class EngineSupervisor {
 
     if (config.inputSource === 'webcam') {
       args.push('--webcam', config.webcamIndex || '0');
-      // Pass detector: none by default for webcam unless configured otherwise
-      if (config.detector === 'yolo') {
-        args.push('--detector', 'yolo');
+      if (config.detector && config.detector !== 'auto') {
+        args.push('--detector', config.detector);
       } else {
-        args.push('--detector', 'none');
+        args.push('--detector', 'auto');
       }
     } else if (config.inputSource === 'camera') {
       args.push('--camera');
+      if (config.detector && config.detector !== 'auto') {
+        args.push('--detector', config.detector);
+      }
     } else {
       args.push('--scenario', config.scenario || 'approaching_person');
       args.push('--loop');
+      if (config.detector && config.detector !== 'auto') {
+        args.push('--detector', config.detector);
+      }
     }
 
     if (config.depthProvider && config.depthProvider !== 'mock') {

@@ -1,6 +1,6 @@
 {
   "name": "sina-notch-frontend",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "private": true,
   "description": "SINA floating notch HUD: live navigation telemetry overlay (Electron + React + Vite)",
   "main": "dist-electron/main.js",
@@ -38,6 +38,7 @@
           "config/**/*",
           "depth/**/*",
           "evaluation/**/*",
+          "gui/**/*",
           "fusion/**/*",
           "navigation/**/*",
           "network/**/*",
@@ -45,6 +46,7 @@
           "simulation/**/*",
           "utils/**/*",
           "vision/**/*",
+          "models/**/*",
           "main.py",
           "requirements.txt"
         ]
