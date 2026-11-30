@@ -464,9 +464,9 @@ npm run dist      # renderer + electron bundles + installer + portable
 The package ships the renderer, the Electron main/preload bundles and the
 Python engine source under `resources/engine/` (including `gui/` and `models/`).
 
-### Bundled Python runtime (0.4.0)
+### Bundled Python runtime (0.4.x)
 
-0.4.0 **ships its own Python runtime**, so a clean Windows machine needs no
+0.4.x **ships its own Python runtime**, so a clean Windows machine needs no
 Python install and no `pip install`. `resources/python/` is a python.org
 embeddable distribution (3.13.9) with `numpy`, `opencv-python` and `pyttsx3`
 installed into `Lib/site-packages`.

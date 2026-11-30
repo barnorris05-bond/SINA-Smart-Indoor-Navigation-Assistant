@@ -153,6 +153,29 @@ All notable changes to the Smart Indoor Navigation Assistant (SINA) project will
 
 ---
 
+## - 2026-11-30 (0.4.1: overlay interaction fixes, position persistence, installer/portable acceptance)
+### Fixed
+- **Idle click-through was never applied**: `clickThroughOnIdle` was persisted but only the renderer decided, so an idle HUD intercepted desktop clicks. Electron main now owns the state, applies it before the window is shown, and the renderer mirrors it; `Ctrl+Shift+X` persists the choice. Verified by hit-testing (`WindowFromPoint`) rather than by reading config.
+- **Position was lost on every launch and drifted on expand**: `savedWindowPos` was written but never read, and exiting the fullscreen wake overlay restored using the *fullscreen* bounds, clamping the anchor to the screen origin. Restores now use a snapshot taken before any fullscreen overlay, and expand/collapse grow from a stable anchor instead of re-centering on the transient panel.
+- **The HUD stole focus at startup** and on second-instance activation. The window is created hidden and shown with `showInactive()`, so the foreground app keeps focus.
+- **Multi-monitor**: placement and the fullscreen wake overlay now clamp to the display that actually contains the window, context selection covers the union of all displays (including negative coordinates), and unplugging/resolution changes re-clamp instead of re-centering.
+- **Renderer crash left an invisible app** owning the camera bridge; `render-process-gone` now quits so the engine stop path runs.
+- **IPC hardening**: window sizes and config patches are validated (`sanitizeConfigPatch`), so a renderer cannot persist unexpected keys or sizes.
+- Collapsed pill is 240×52 natively to match the renderer, removing an 8 px shift after restore.
+
+### Added
+- `frontend/electron/windowGeometry.ts` and 9 `node --test` cases covering negative coordinates, unplugged displays, edge clamping, work-area offsets and size clamping.
+- Honest startup copy driven by engine state: starting / connecting / crashed / stale / simulator.
+- `docs/WINDOWS_USER_GUIDE.md`.
+
+### Verified
+- Silent install into a path containing spaces, launch from the Start-menu shortcut, bundled interpreter + model present, `/health` ok, clean close (0 processes, port closed), silent uninstall removed files and shortcuts while keeping settings.
+- Portable `SINA 0.4.1.exe` from a path with spaces: bundled engine, health ok, clean close, temp extraction removed.
+- Bundled runtime imports numpy 2.5.5 / cv2 5.1.0 with `PATH=C:\Windows\System32;C:\Windows` and no `PYTHONPATH`.
+- 774 pytest + 9 geometry tests, `tsc --noEmit`, Vite and esbuild builds pass.
+
+---
+
 ## - 2026-11-30 (0.4.0: bundled Python runtime, orphan watchdog, provenance in speech/HUD, overlay acceptance)
 ### Added
 - **Bundled Python runtime** (`scripts/prepare-runtime.ps1`, `.runtime/`, packaged as `resources/python/`): python.org embeddable 3.13.9 + numpy/opencv/pyttsx3, resolved ahead of any system Python. The packaged desktop app now starts its engine on a machine with no Python installed; `npm run dist`/`package` prepare it automatically.
