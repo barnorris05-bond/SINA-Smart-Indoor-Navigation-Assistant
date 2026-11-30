@@ -11,7 +11,7 @@ interface Props {
 }
 
 const pretty = (s: string) => s.replace(/_/g, ' ');
-const PROVIDERS: DepthProvider[] = ['mock', 'oak'];
+const PROVIDERS: DepthProvider[] = ['mock', 'monocular', 'oak'];
 
 export const ContextSelection: React.FC<Props> = ({ controls, onChange, live, isExternalSource, sourceLabel }) => (
   <div className="sina-context">
@@ -40,7 +40,7 @@ export const ContextSelection: React.FC<Props> = ({ controls, onChange, live, is
             style={isExternalSource ? { opacity: 0.4, cursor: 'not-allowed' } : undefined}
             className={`mode-tab ${controls.depth_provider === p ? 'active' : ''}`}
             onClick={() => !isExternalSource && onChange({ depth_provider: p })}
-            title={p === 'oak' ? 'OAK-D stereo depth' : 'Mock synthetic depth'}
+            title={p === 'oak' ? 'OAK-D stereo depth' : p === 'monocular' ? 'Monocular metric depth' : 'Mock synthetic depth'}
           >
             <span>depth: {p}</span>
           </button>

@@ -99,10 +99,14 @@ export function createSimulator() {
       const changed = decision !== prev;
       prev = decision;
       const text = changed ? speak(decision, reason) : '';
+      const isMonocular = controls.depth_provider === 'monocular';
       return {
-        seq, ts: Date.now() / 1000, scenario: controls.scenario, depth_provider: 'mock',
-        provenance: 'SIMULATED', decision, reason,
-        coverage: 0.9 + 0.05 * Math.sin(t), audio_muted: controls.audio_muted, obstacles,
+        seq, ts: Date.now() / 1000, scenario: controls.scenario,
+        depth_provider: isMonocular ? 'monocular' : 'mock',
+        provenance: isMonocular ? 'ESTIMATED' : 'SIMULATED',
+        decision, reason,
+        coverage: isMonocular ? (0.85 + 0.05 * Math.sin(t)) : (0.9 + 0.05 * Math.sin(t)),
+        audio_muted: controls.audio_muted, obstacles,
         alert: text && !controls.audio_muted ? text : null,
       };
     },

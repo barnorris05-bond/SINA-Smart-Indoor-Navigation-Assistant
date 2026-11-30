@@ -9,6 +9,7 @@ export interface SinaDesktopConfig {
   webcamIndex: string;
   scenario: string;
   depthProvider: 'mock' | 'oak' | 'monocular';
+  detector?: 'auto' | 'yolo' | 'none';
   audioMuted: boolean;
   clickThroughOnIdle: boolean;
   alwaysOnTop: boolean;
@@ -22,6 +23,7 @@ const DEFAULT_CONFIG: SinaDesktopConfig = {
   webcamIndex: '0',
   scenario: 'approaching_person',
   depthProvider: 'mock',
+  detector: 'auto',
   audioMuted: false,
   clickThroughOnIdle: true,
   alwaysOnTop: true,

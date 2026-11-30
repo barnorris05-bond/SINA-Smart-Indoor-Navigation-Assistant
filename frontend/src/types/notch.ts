@@ -100,6 +100,7 @@ export interface SinaDesktopConfig {
   webcamIndex: string;
   scenario: string;
   depthProvider: 'mock' | 'oak' | 'monocular';
+  detector?: 'auto' | 'yolo' | 'none';
   audioMuted: boolean;
   clickThroughOnIdle: boolean;
   alwaysOnTop: boolean;

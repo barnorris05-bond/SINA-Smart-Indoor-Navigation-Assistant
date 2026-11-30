@@ -26,6 +26,30 @@
       "dist/**/*",
       "dist-electron/**/*"
     ],
+    "extraResources": [
+      {
+        "from": "../",
+        "to": "engine",
+        "filter": [
+          "app/**/*",
+          "audio/**/*",
+          "calibration/**/*",
+          "camera/**/*",
+          "config/**/*",
+          "depth/**/*",
+          "evaluation/**/*",
+          "fusion/**/*",
+          "navigation/**/*",
+          "network/**/*",
+          "recording/**/*",
+          "simulation/**/*",
+          "utils/**/*",
+          "vision/**/*",
+          "main.py",
+          "requirements.txt"
+        ]
+      }
+    ],
     "win": {
       "target": [
         "nsis",

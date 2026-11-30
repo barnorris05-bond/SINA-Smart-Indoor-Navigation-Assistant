@@ -13,10 +13,27 @@ const DEFAULT_BASE = 'http://127.0.0.1:8765';
 
 let dynamicBaseUrl: string | null = null;
 let dynamicToken: string | null = null;
+type BridgeConfigListener = (baseUrl: string | null, token: string | null) => void;
+const bridgeConfigListeners: BridgeConfigListener[] = [];
+
+export const onBridgeConfigChange = (cb: BridgeConfigListener): (() => void) => {
+  bridgeConfigListeners.push(cb);
+  return () => {
+    const idx = bridgeConfigListeners.indexOf(cb);
+    if (idx !== -1) bridgeConfigListeners.splice(idx, 1);
+  };
+};
 
 export const setDynamicBridgeConfig = (baseUrl: string | null, token: string | null) => {
   if (baseUrl) dynamicBaseUrl = baseUrl.replace(/\/+$/, '');
   if (token) dynamicToken = token;
+  for (const cb of bridgeConfigListeners) {
+    try {
+      cb(dynamicBaseUrl, dynamicToken);
+    } catch {
+      /* ignore subscriber error */
+    }
+  }
 };
 
 export const isLoopbackOrigin = (): boolean => {

@@ -122,41 +122,70 @@ export class EngineSupervisor {
       }
     }
 
-    // 2. Check virtual environment python
-    const candidatePythons = [
-      path.resolve(app.getAppPath(), '../../.venv/Scripts/python.exe'),
-      path.resolve(app.getAppPath(), '../.venv/Scripts/python.exe'),
-      path.resolve(process.cwd(), '.venv/Scripts/python.exe'),
-      path.resolve(process.cwd(), '../.venv/Scripts/python.exe'),
-      'python',
-      'py',
-    ];
-
-    let foundPython = 'python';
-    for (const p of candidatePythons) {
-      if (p.includes(path.sep) && fs.existsSync(p)) {
-        foundPython = p;
-        break;
-      }
-    }
-
-    // 3. Check main.py
+    // 2. Locate main.py entry point and pair with dedicated .venv if present
+    const userProfile = process.env.USERPROFILE || '';
     const candidateEntries = [
-      path.resolve(app.getAppPath(), '../../main.py'),
+      process.env.SINA_ROOT ? path.join(process.env.SINA_ROOT, 'main.py') : '',
+      path.join(process.resourcesPath || '', 'engine', 'main.py'),
       path.resolve(app.getAppPath(), '../main.py'),
+      path.resolve(app.getAppPath(), 'main.py'),
+      userProfile ? path.join(userProfile, 'Projects', 'SINA-Smart-Indoor-Navigation-Assistant', 'main.py') : '',
+      path.resolve(app.getAppPath(), '../../main.py'),
       path.resolve(process.cwd(), 'main.py'),
       path.resolve(process.cwd(), '../main.py'),
-    ];
+    ].filter(Boolean);
 
-    let foundEntry = 'main.py';
+    let foundEntry: string | null = null;
+    let foundPython = 'python';
+
+    // Prioritize an entry that has an active virtualenv next to it
     for (const p of candidateEntries) {
       if (fs.existsSync(p)) {
-        foundEntry = p;
-        break;
+        const dir = path.dirname(p);
+        const venvPy = path.join(dir, '.venv', 'Scripts', 'python.exe');
+        const altVenvPy = path.join(dir, 'venv', 'Scripts', 'python.exe');
+        if (fs.existsSync(venvPy)) {
+          foundEntry = path.resolve(p);
+          foundPython = path.resolve(venvPy);
+          break;
+        } else if (fs.existsSync(altVenvPy)) {
+          foundEntry = path.resolve(p);
+          foundPython = path.resolve(altVenvPy);
+          break;
+        }
+        if (!foundEntry) {
+          foundEntry = path.resolve(p);
+        }
       }
     }
 
-    return { pythonPath: foundPython, entryPath: foundEntry, isBundledExe: false };
+    // 3. Fallback Python executable search if companion virtualenv was not found
+    if (foundPython === 'python') {
+      const candidatePythons: string[] = [];
+      if (process.env.SINA_PYTHON) {
+        candidatePythons.push(process.env.SINA_PYTHON);
+      }
+      candidatePythons.push(
+        path.resolve(app.getAppPath(), '../.venv/Scripts/python.exe'),
+        userProfile ? path.join(userProfile, 'Projects', 'SINA-Smart-Indoor-Navigation-Assistant', '.venv', 'Scripts', 'python.exe') : '',
+        path.resolve(process.cwd(), '.venv/Scripts/python.exe'),
+        'python',
+        'py'
+      );
+
+      for (const p of candidatePythons) {
+        if (p.includes(path.sep) && fs.existsSync(p)) {
+          foundPython = path.resolve(p);
+          break;
+        }
+      }
+    }
+
+    return {
+      pythonPath: foundPython,
+      entryPath: foundEntry || '',
+      isBundledExe: false,
+    };
   }
 
   public async start(config: SinaDesktopConfig): Promise<EngineStatus> {
@@ -184,6 +213,13 @@ export class EngineSupervisor {
     const { pythonPath, entryPath, isBundledExe } = this.findPythonAndEntry();
     console.log(`[EngineSupervisor] Launching engine: ${pythonPath} ${entryPath}`);
 
+    if (!isBundledExe && (!entryPath || !fs.existsSync(entryPath))) {
+      const missingErr = `Cannot launch SINA Python engine: main.py not found in any expected location.`;
+      console.error(`[EngineSupervisor] ${missingErr}`);
+      this.setState('crashed', missingErr);
+      return this.getStatus();
+    }
+
     // Build arguments
     const args: string[] = [];
     if (!isBundledExe) {
@@ -197,10 +233,17 @@ export class EngineSupervisor {
 
     if (config.inputSource === 'webcam') {
       args.push('--webcam', config.webcamIndex || '0');
+      // Pass detector: none by default for webcam unless configured otherwise
+      if (config.detector === 'yolo') {
+        args.push('--detector', 'yolo');
+      } else {
+        args.push('--detector', 'none');
+      }
     } else if (config.inputSource === 'camera') {
       args.push('--camera');
     } else {
       args.push('--scenario', config.scenario || 'approaching_person');
+      args.push('--loop');
     }
 
     if (config.depthProvider && config.depthProvider !== 'mock') {

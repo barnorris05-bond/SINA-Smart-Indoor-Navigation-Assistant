@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type {
   AlertEntry, Controls, LinkMode, Provenance, TelemetryFrame,
 } from '../types/notch';
-import { getAuthToken, getBaseUrl, getTelemetryUrl, postControl, shouldAutoConnect } from '../services/backendApi';
+import { getAuthToken, getBaseUrl, getTelemetryUrl, postControl, shouldAutoConnect, onBridgeConfigChange } from '../services/backendApi';
 import { createSimulator } from '../services/simulator';
 
 const DEFAULT_CONTROLS: Controls = {
@@ -11,7 +11,7 @@ const DEFAULT_CONTROLS: Controls = {
   audio_muted: false,
 };
 const STALE_AFTER_MS = 1500;
-const RETRY_MS = 3000;
+const RETRY_MS = 2000;
 const MAX_ALERTS = 30;
 
 export function useBackendTelemetry() {
@@ -26,6 +26,7 @@ export function useBackendTelemetry() {
   const modeRef = useRef<LinkMode>('connecting');
   const lastFrameAt = useRef(0);
   const alertId = useRef(0);
+  const connectAttempts = useRef(0);
 
   const updateMode = (m: LinkMode) => {
     modeRef.current = m;
@@ -85,6 +86,9 @@ export function useBackendTelemetry() {
 
     const connectFetchStream = async () => {
       if (cancelled) return;
+      if (abortController) {
+        abortController.abort();
+      }
       abortController = new AbortController();
       const token = getAuthToken();
       const headers: Record<string, string> = { Accept: 'text/event-stream' };
@@ -107,6 +111,7 @@ export function useBackendTelemetry() {
         }
         stopSim();
         updateMode('live');
+        connectAttempts.current = 0;
 
         const reader = res.body.getReader();
         const decoder = new TextDecoder();
@@ -142,8 +147,12 @@ export function useBackendTelemetry() {
         if (modeRef.current === 'live' || modeRef.current === 'stale') {
           updateMode('stale');
         } else {
-          // If we never connected initially from connecting state, boot into demo mode
-          startSim();
+          // If we never connected initially: in Electron wait a bit longer for supervisor to finish starting
+          connectAttempts.current += 1;
+          const isElectron = typeof window !== 'undefined' && !!(window as any).electronAPI;
+          if (!isElectron || connectAttempts.current > 3) {
+            startSim();
+          }
         }
       } finally {
         if (!cancelled) {
@@ -152,11 +161,23 @@ export function useBackendTelemetry() {
       }
     };
 
+    // Listen for dynamic bridge token / port registration (from Electron IPC)
+    const unsubBridge = onBridgeConfigChange(() => {
+      if (!cancelled) {
+        if (retryTimer !== undefined) {
+          window.clearTimeout(retryTimer);
+          retryTimer = undefined;
+        }
+        connectFetchStream();
+      }
+    });
+
     connectFetchStream();
     const clock = window.setInterval(() => setNow(Date.now()), 500);
 
     return () => {
       cancelled = true;
+      unsubBridge();
       if (abortController) {
         abortController.abort();
       }
