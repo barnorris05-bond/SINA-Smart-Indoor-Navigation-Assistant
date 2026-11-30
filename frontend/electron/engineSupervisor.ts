@@ -34,7 +34,7 @@ export class EngineSupervisor {
   private lastRestartTime = 0;
 
   constructor() {
-    this.token = crypto.randomBytes(24).toString('hex');
+    this.token = process.env.SINA_BRIDGE_TOKEN || crypto.randomBytes(24).toString('hex');
     this.setupProcessCleanup();
   }
 
