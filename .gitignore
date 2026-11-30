@@ -50,3 +50,6 @@ test_camera.jpg
 
 # Optional ONNX detector weights (downloaded, ~13 MB; see models/README.md)
 models/*.onnx
+
+# Bundled Python runtime (built by scripts/prepare-runtime.ps1, ~70 MB)
+.runtime/

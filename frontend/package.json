@@ -1,6 +1,6 @@
 {
   "name": "sina-notch-frontend",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "private": true,
   "description": "SINA floating notch HUD: live navigation telemetry overlay (Electron + React + Vite)",
   "main": "dist-electron/main.js",
@@ -13,8 +13,9 @@
     "start": "electron .",
     "electron:dev": "npm run build && electron .",
     "typecheck": "tsc --noEmit",
-    "package": "npm run build && electron-builder --dir",
-    "dist": "npm run build && electron-builder --win"
+    "prepare:runtime": "powershell -NoProfile -ExecutionPolicy Bypass -File ../scripts/prepare-runtime.ps1",
+    "package": "npm run prepare:runtime && npm run build && electron-builder --dir",
+    "dist": "npm run prepare:runtime && npm run build && electron-builder --win"
   },
   "build": {
     "appId": "com.sina.notch",
@@ -27,6 +28,10 @@
       "dist-electron/**/*"
     ],
     "extraResources": [
+      {
+        "from": "../.runtime/python",
+        "to": "python"
+      },
       {
         "from": "../",
         "to": "engine",

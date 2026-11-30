@@ -158,6 +158,19 @@ export class EngineSupervisor {
       }
     }
 
+    // 2a. A packaged Python runtime is the preferred interpreter: it needs
+    //     no PATH install and no user setup, so a clean machine just works.
+    if (foundEntry) {
+      const bundledPy = path.join(process.resourcesPath || '', 'python', 'python.exe');
+      if (fs.existsSync(bundledPy)) {
+        return {
+          pythonPath: bundledPy,
+          entryPath: path.resolve(foundEntry),
+          isBundledExe: false,
+        };
+      }
+    }
+
     // 2b. Walk up from the resolved entry point. A repo checkout (or the
     //     unpacked build inside it) keeps its virtualenv at the project root,
     //     which is the intended interpreter for that tree. No path is
@@ -250,6 +263,10 @@ export class EngineSupervisor {
     if (this.token) {
       args.push('--telemetry-token', this.token);
     }
+    // Orphan prevention: if this Electron main process dies without running
+    // its cleanup hooks, the engine notices and exits instead of holding the
+    // camera forever.
+    args.push('--parent-pid', String(process.pid));
     args.push('--headless');
 
     if (config.inputSource === 'webcam') {

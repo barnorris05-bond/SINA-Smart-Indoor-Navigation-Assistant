@@ -126,6 +126,10 @@ def build_parser() -> argparse.ArgumentParser:
     o.add_argument("--no-audio", action="store_true",
                    help="log-only announcements (no speech engine needed)")
     o.add_argument("--quiet", action="store_true", help="suppress banner and reports")
+    # Internal: the Electron supervisor passes its own PID so the engine can
+    # exit if it is orphaned (otherwise a killed app leaves Python holding
+    # the camera). Hidden because it is not a user-facing control.
+    o.add_argument("--parent-pid", type=int, default=0, help=argparse.SUPPRESS)
     return p
 
 
@@ -273,13 +277,31 @@ def execute(args: argparse.Namespace, plan: RunPlan) -> int:
     started = False
 
     source.open()
+    if getattr(args, "parent_pid", 0):
+        from utils.parent_watchdog import start_parent_watchdog
+        start_parent_watchdog(args.parent_pid, on_parent_exit=source.close)
     try:
         provider = build_provider(
             plan.provider,
             camera_manager=getattr(source, "camera_manager", None),
             mock_mode=plan.mock_mode, clock=clock)
         detector = make_detector(plan, args.weights)
+        if source.is_live and plan.provider == "mock":
+            # A webcam cannot supply metric depth: the mock table invents
+            # distances from (label, region). Say so loudly instead of
+            # letting a STOP/CRITICAL look like a measurement.
+            from utils.logger import logger
+            logger.warning(
+                "Depth | live source with the mock provider: distances are "
+                "SIMULATED placeholders, not measurements"
+            )
+            if not args.quiet:
+                print("WARNING: live camera + mock depth -> distances are "
+                      "SIMULATED, not measured (development mode).")
         audio = build_audio_manager(plan.audio_mode, clock=clock)
+        if source.is_live and plan.provider == "mock":
+            # Never speak a fabricated distance as though it were measured.
+            audio.set_simulated_distance_speech(False)
         if plan.record_path:
             from app.recording import open_session
             recorder = open_session(plan.record_path, source.name)
