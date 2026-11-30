@@ -1,0 +1,824 @@
+{
+  "steps": [
+    {
+      "name": "10-expanded-live.png",
+      "file": "C:/Users/Norris/Projects/SINA-Smart-Indoor-Navigation-Assistant/docs/evidence/electron-hud/10-expanded-live.png",
+      "window": [
+        440,
+        636
+      ],
+      "shell": {
+        "top": 0,
+        "bottom": 635,
+        "h": 635,
+        "w": 440
+      },
+      "deadStripPx": 1,
+      "overflow": [
+        0,
+        0
+      ],
+      "pill": "Continue",
+      "prov": "SIMULATED",
+      "reason": "Closest obstacle person at 4.8m (>= 4.0m) (SIMULATED)",
+      "lanes": [
+        "LEFT -",
+        "CENTER 4.6 m",
+        "RIGHT -"
+      ],
+      "obstacles": [
+        "#1 person CENTER 4.58 m (SIM) static"
+      ],
+      "alerts": [
+        "13:26:58 Person at 1 meter ahead. Please stop.",
+        "13:26:58 Person at 1 meter ahead. Please stop.",
+        "13:26:58 Person at 1.5 meters ahead. Please stop."
+      ],
+      "drawer": null,
+      "muted": false,
+      "emergency": false,
+      "frame": {
+        "ok": true,
+        "seq": 20885,
+        "scenario": "approaching_person",
+        "decision": "CONTINUE",
+        "provenance": "SIMULATED",
+        "audio_muted": false,
+        "coverage": 100,
+        "obstacles": 1,
+        "engine": "healthy"
+      }
+    },
+    {
+      "name": "11-expanded-diagnostics.png",
+      "file": "C:/Users/Norris/Projects/SINA-Smart-Indoor-Navigation-Assistant/docs/evidence/electron-hud/11-expanded-diagnostics.png",
+      "window": [
+        440,
+        860
+      ],
+      "shell": {
+        "top": 0,
+        "bottom": 859,
+        "h": 859,
+        "w": 440
+      },
+      "deadStripPx": 1,
+      "overflow": [
+        0,
+        0
+      ],
+      "pill": "Stop",
+      "prov": "SIMULATED",
+      "reason": "Imminent collision: person (track #1) (TTC 0.9s)",
+      "lanes": [
+        "LEFT -",
+        "CENTER 0.8 m",
+        "RIGHT -"
+      ],
+      "obstacles": [
+        "#1 person CENTER 0.80 m (SIM) 0.90 m/s"
+      ],
+      "alerts": [
+        "13:26:59 Person at 1 meter ahead. Please stop.",
+        "13:26:59 Person at 1.5 meters ahead. Please stop.",
+        "13:26:59 Person at 2.5 meters ahead. Slow down."
+      ],
+      "drawer": "Link: | Live (SINA bridge) | Engine: | healthy (PID: 19020) | Endpoint: | http://127.0.0.1:8765/telemetry | Frame: | 21764 (0 ms ago) | State: | emergency_stop | Motion: | Full | Streaming frames from the SINA Python pipeline. | Restart Engine | Minimize | Quit",
+      "muted": false,
+      "emergency": true
+    },
+    {
+      "name": "12-expanded-muted.png",
+      "file": "C:/Users/Norris/Projects/SINA-Smart-Indoor-Navigation-Assistant/docs/evidence/electron-hud/12-expanded-muted.png",
+      "window": [
+        440,
+        636
+      ],
+      "shell": {
+        "top": 0,
+        "bottom": 635,
+        "h": 635,
+        "w": 440
+      },
+      "deadStripPx": 1,
+      "overflow": [
+        0,
+        0
+      ],
+      "pill": "Stop",
+      "prov": "SIMULATED",
+      "reason": "Imminent collision: person (track #1) (TTC 1.3s)",
+      "lanes": [
+        "LEFT -",
+        "CENTER 1.2 m",
+        "RIGHT -"
+      ],
+      "obstacles": [
+        "#1 person CENTER 1.16 m (SIM) 0.90 m/s"
+      ],
+      "alerts": [
+        "13:26:59 Person at 2.5 meters ahead. Slow down.",
+        "13:26:59 Person at 1 meter ahead. Please stop.",
+        "13:26:59 Person at 1 meter ahead. Please stop."
+      ],
+      "drawer": null,
+      "muted": true,
+      "emergency": true,
+      "frameMuted": {
+        "ok": true,
+        "seq": 24363,
+        "scenario": "approaching_person",
+        "decision": "STOP",
+        "provenance": "SIMULATED",
+        "audio_muted": true,
+        "coverage": 100,
+        "obstacles": 1,
+        "engine": "healthy"
+      },
+      "frameBefore": {
+        "ok": true,
+        "seq": 22545,
+        "scenario": "approaching_person",
+        "decision": "SLOW_DOWN",
+        "provenance": "SIMULATED",
+        "audio_muted": false,
+        "coverage": 100,
+        "obstacles": 1,
+        "engine": "healthy"
+      }
+    },
+    {
+      "name": "13-scenario-switch.png",
+      "file": "C:/Users/Norris/Projects/SINA-Smart-Indoor-Navigation-Assistant/docs/evidence/electron-hud/13-scenario-switch.png",
+      "window": [
+        440,
+        636
+      ],
+      "shell": {
+        "top": 0,
+        "bottom": 635,
+        "h": 635,
+        "w": 440
+      },
+      "deadStripPx": 1,
+      "overflow": [
+        0,
+        0
+      ],
+      "pill": "Move left",
+      "prov": "SIMULATED",
+      "reason": "Chair on RIGHT at 2.0m (SIMULATED)",
+      "lanes": [
+        "LEFT -",
+        "CENTER -",
+        "RIGHT 2.0 m"
+      ],
+      "obstacles": [
+        "#34 chair RIGHT 2.00 m (SIM) static"
+      ],
+      "alerts": [
+        "13:26:59 Person at 2.5 meters ahead. Slow down.",
+        "13:26:59 Person at 1 meter ahead. Please stop.",
+        "13:26:59 Person at 1 meter ahead. Please stop."
+      ],
+      "drawer": null,
+      "muted": true,
+      "emergency": false,
+      "frame": {
+        "ok": true,
+        "seq": 26945,
+        "scenario": "crossing_chair",
+        "decision": "MOVE_LEFT",
+        "provenance": "SIMULATED",
+        "audio_muted": true,
+        "coverage": 100,
+        "obstacles": 1,
+        "engine": "healthy"
+      }
+    },
+    {
+      "name": "14-disconnected-stale.png",
+      "file": "C:/Users/Norris/Projects/SINA-Smart-Indoor-Navigation-Assistant/docs/evidence/electron-hud/14-disconnected-stale.png",
+      "window": [
+        440,
+        636
+      ],
+      "shell": {
+        "top": 0,
+        "bottom": 635,
+        "h": 635,
+        "w": 440
+      },
+      "deadStripPx": 1,
+      "overflow": [
+        0,
+        0
+      ],
+      "pill": "Waiting",
+      "prov": "STALE",
+      "reason": "Waiting / Stale frame link",
+      "lanes": [
+        "LEFT -",
+        "CENTER 2.0 m",
+        "RIGHT -"
+      ],
+      "obstacles": [
+        "#43 chair CENTER 2.00 m (SIM) static"
+      ],
+      "alerts": [
+        "13:26:59 Person at 2.5 meters ahead. Slow down.",
+        "13:26:59 Person at 1 meter ahead. Please stop.",
+        "13:26:59 Person at 1 meter ahead. Please stop."
+      ],
+      "drawer": null,
+      "muted": true,
+      "emergency": false,
+      "frame": {
+        "ok": false,
+        "reason": "TypeError: Failed to fetch",
+        "engine": "stopped"
+      },
+      "staleWait": {
+        "window": [
+          440,
+          636
+        ],
+        "shell": {
+          "top": 0,
+          "bottom": 635,
+          "h": 635,
+          "w": 440
+        },
+        "deadStripPx": 1,
+        "overflow": [
+          0,
+          0
+        ],
+        "pill": "Waiting",
+        "prov": "STALE",
+        "reason": "Waiting / Stale frame link",
+        "lanes": [
+          "LEFT -",
+          "CENTER 2.0 m",
+          "RIGHT -"
+        ],
+        "obstacles": [
+          "#43 chair CENTER 2.00 m (SIM) static"
+        ],
+        "alerts": [
+          "13:26:59 Person at 2.5 meters ahead. Slow down.",
+          "13:26:59 Person at 1 meter ahead. Please stop.",
+          "13:26:59 Person at 1 meter ahead. Please stop."
+        ],
+        "drawer": null,
+        "muted": true,
+        "emergency": false,
+        "waitedMs": 1648
+      }
+    },
+    {
+      "name": "15-recovered-live.png",
+      "file": "C:/Users/Norris/Projects/SINA-Smart-Indoor-Navigation-Assistant/docs/evidence/electron-hud/15-recovered-live.png",
+      "window": [
+        440,
+        636
+      ],
+      "shell": {
+        "top": 0,
+        "bottom": 635,
+        "h": 635,
+        "w": 440
+      },
+      "deadStripPx": 1,
+      "overflow": [
+        0,
+        0
+      ],
+      "pill": "Stop",
+      "prov": "SIMULATED",
+      "reason": "Imminent collision: person (track #1) (TTC 0.9s)",
+      "lanes": [
+        "LEFT -",
+        "CENTER 0.8 m",
+        "RIGHT -"
+      ],
+      "obstacles": [
+        "#1 person CENTER 0.80 m (SIM) 0.90 m/s"
+      ],
+      "alerts": [
+        "13:27:07 Person at 1 meter ahead. Please stop.",
+        "13:27:07 Person at 1.5 meters ahead. Please stop.",
+        "13:27:07 Person at 2.5 meters ahead. Slow down."
+      ],
+      "drawer": null,
+      "muted": false,
+      "emergency": true,
+      "frame": {
+        "ok": true,
+        "seq": 455,
+        "scenario": "approaching_person",
+        "decision": "CONTINUE",
+        "provenance": "SIMULATED",
+        "audio_muted": false,
+        "coverage": 100,
+        "obstacles": 1,
+        "engine": "healthy"
+      },
+      "liveBack": {
+        "window": [
+          440,
+          636
+        ],
+        "shell": {
+          "top": 0,
+          "bottom": 635,
+          "h": 635,
+          "w": 440
+        },
+        "deadStripPx": 1,
+        "overflow": [
+          0,
+          0
+        ],
+        "pill": "Stop",
+        "prov": "SIMULATED",
+        "reason": "Critical risk: person (track #1)",
+        "lanes": [
+          "LEFT -",
+          "CENTER 5.0 m",
+          "RIGHT -"
+        ],
+        "obstacles": [
+          "#1 person CENTER 5.00 m (SIM) 0.12 m/s"
+        ],
+        "alerts": [
+          "13:27:07 Person at 1 meter ahead. Please stop.",
+          "13:27:07 Person at 1 meter ahead. Please stop.",
+          "13:27:07 Person at 1.5 meters ahead. Please stop."
+        ],
+        "drawer": null,
+        "muted": false,
+        "emergency": true,
+        "waitedMs": 813
+      }
+    },
+    {
+      "name": "16-emergency-stop.png",
+      "file": "C:/Users/Norris/Projects/SINA-Smart-Indoor-Navigation-Assistant/docs/evidence/electron-hud/16-emergency-stop.png",
+      "window": [
+        440,
+        636
+      ],
+      "shell": {
+        "top": 0,
+        "bottom": 635,
+        "h": 635,
+        "w": 440
+      },
+      "deadStripPx": 1,
+      "overflow": [
+        0,
+        0
+      ],
+      "pill": "Stop",
+      "prov": "SIMULATED",
+      "reason": "Person at 0.8m (SIMULATED)",
+      "lanes": [
+        "LEFT -",
+        "CENTER 0.8 m",
+        "RIGHT -"
+      ],
+      "obstacles": [
+        "#1 person CENTER 0.80 m (SIM) 0.36 m/s"
+      ],
+      "alerts": [
+        "13:27:07 Person at 1 meter ahead. Please stop.",
+        "13:27:07 Person at 1 meter ahead. Please stop.",
+        "13:27:07 Person at 1.5 meters ahead. Please stop."
+      ],
+      "drawer": null,
+      "muted": false,
+      "emergency": true
+    },
+    {
+      "name": "17-collapsed-pill.png",
+      "file": "C:/Users/Norris/Projects/SINA-Smart-Indoor-Navigation-Assistant/docs/evidence/electron-hud/17-collapsed-pill.png",
+      "window": [
+        240,
+        52
+      ],
+      "shell": {
+        "top": 0,
+        "bottom": 50,
+        "h": 50,
+        "w": 240
+      },
+      "deadStripPx": 2,
+      "overflow": [
+        0,
+        0
+      ],
+      "pill": "Continue",
+      "prov": null,
+      "reason": null,
+      "lanes": [],
+      "obstacles": [],
+      "alerts": [],
+      "drawer": null,
+      "muted": false,
+      "emergency": false
+    },
+    {
+      "name": "18-demo-fallback.png",
+      "file": "C:/Users/Norris/Projects/SINA-Smart-Indoor-Navigation-Assistant/docs/evidence/electron-hud/18-demo-fallback.png",
+      "window": [
+        440,
+        843
+      ],
+      "shell": {
+        "top": 0,
+        "bottom": 842,
+        "h": 842,
+        "w": 440
+      },
+      "deadStripPx": 1,
+      "overflow": [
+        0,
+        0
+      ],
+      "pill": "Continue",
+      "prov": "SIMULATED",
+      "reason": "Path ahead clear",
+      "lanes": [
+        "LEFT -",
+        "CENTER 4.3 m",
+        "RIGHT -"
+      ],
+      "obstacles": [
+        "#1 person CENTER 4.28 m 0.45 m/s"
+      ],
+      "alerts": [],
+      "drawer": "Link: | Standalone demo | Engine: | stopped | Endpoint: | http://127.0.0.1:8765/telemetry | Frame: | 2 (0 ms ago) | State: | listening | Motion: | Full | Simulated telemetry. Start SINA with --telemetry-port 8765 for live data. | Restart Engine | Minimize | Quit",
+      "muted": false,
+      "emergency": false,
+      "demoWait": {
+        "window": [
+          440,
+          843
+        ],
+        "shell": {
+          "top": 0,
+          "bottom": 842,
+          "h": 842,
+          "w": 440
+        },
+        "deadStripPx": 1,
+        "overflow": [
+          0,
+          0
+        ],
+        "pill": "Continue",
+        "prov": "SIMULATED",
+        "reason": "Path ahead clear",
+        "lanes": [
+          "LEFT -",
+          "CENTER 4.3 m",
+          "RIGHT -"
+        ],
+        "obstacles": [
+          "#1 person CENTER 4.28 m 0.45 m/s"
+        ],
+        "alerts": [],
+        "drawer": "Link: | Standalone demo | Engine: | stopped | Endpoint: | http://127.0.0.1:8765/telemetry | Frame: | 2 (0 ms ago) | State: | listening | Motion: | Full | Simulated telemetry. Start SINA with --telemetry-port 8765 for live data. | Restart Engine | Minimize | Quit",
+        "muted": false,
+        "emergency": false,
+        "waitedMs": 56428
+      }
+    },
+    {
+      "name": "19-restored-live.png",
+      "file": "C:/Users/Norris/Projects/SINA-Smart-Indoor-Navigation-Assistant/docs/evidence/electron-hud/19-restored-live.png",
+      "window": [
+        440,
+        856
+      ],
+      "shell": {
+        "top": 0,
+        "bottom": 855,
+        "h": 855,
+        "w": 440
+      },
+      "deadStripPx": 1,
+      "overflow": [
+        0,
+        0
+      ],
+      "pill": "Stop",
+      "prov": "SIMULATED",
+      "reason": "Imminent collision: person (track #1) (TTC 0.9s)",
+      "lanes": [
+        "LEFT -",
+        "CENTER 0.8 m",
+        "RIGHT -"
+      ],
+      "obstacles": [
+        "#1 person CENTER 0.80 m (SIM) 0.90 m/s"
+      ],
+      "alerts": [
+        "13:28:11 Person at 1 meter ahead. Please stop.",
+        "13:28:11 Person at 1.5 meters ahead. Please stop.",
+        "13:28:11 Person at 2.5 meters ahead. Slow down."
+      ],
+      "drawer": "Link: | Live (SINA bridge) | Engine: | healthy (PID: 31824) | Endpoint: | http://127.0.0.1:8765/telemetry | Frame: | 162 (0 ms ago) | State: | emergency_stop | Motion: | Full | Streaming frames from the SINA Python pipeline. | Restart Engine | Minimize | Quit",
+      "muted": false,
+      "emergency": true
+    }
+  ],
+  "engineAtStart": {
+    "state": "healthy",
+    "pid": 19020,
+    "port": 8765,
+    "token": "de98ccd5036968e92c5793ce626ce5302120749d0f5b8a2f",
+    "uptimeSeconds": 23,
+    "lastError": null,
+    "isExternal": false
+  },
+  "liveWait": {
+    "window": [
+      440,
+      636
+    ],
+    "shell": {
+      "top": 0,
+      "bottom": 635,
+      "h": 635,
+      "w": 440
+    },
+    "deadStripPx": 1,
+    "overflow": [
+      0,
+      0
+    ],
+    "pill": "Stop",
+    "prov": "SIMULATED",
+    "reason": "Person at 0.8m (SIMULATED)",
+    "lanes": [
+      "LEFT -",
+      "CENTER 0.8 m",
+      "RIGHT -"
+    ],
+    "obstacles": [
+      "#1 person CENTER 0.80 m (SIM) 0.30 m/s"
+    ],
+    "alerts": [
+      "13:26:58 Person at 1 meter ahead. Please stop.",
+      "13:26:58 Person at 1 meter ahead. Please stop.",
+      "13:26:58 Person at 1.5 meters ahead. Please stop."
+    ],
+    "drawer": null,
+    "muted": false,
+    "emergency": true,
+    "waitedMs": 2
+  },
+  "frameLive": {
+    "ok": true,
+    "seq": 20885,
+    "scenario": "approaching_person",
+    "decision": "CONTINUE",
+    "provenance": "SIMULATED",
+    "audio_muted": false,
+    "coverage": 100,
+    "obstacles": 1,
+    "engine": "healthy"
+  },
+  "frameMuted": {
+    "ok": true,
+    "seq": 24363,
+    "scenario": "approaching_person",
+    "decision": "STOP",
+    "provenance": "SIMULATED",
+    "audio_muted": true,
+    "coverage": 100,
+    "obstacles": 1,
+    "engine": "healthy"
+  },
+  "switchClick": "crossing chair",
+  "frameSwitched": {
+    "ok": true,
+    "seq": 26945,
+    "scenario": "crossing_chair",
+    "decision": "MOVE_LEFT",
+    "provenance": "SIMULATED",
+    "audio_muted": true,
+    "coverage": 100,
+    "obstacles": 1,
+    "engine": "healthy"
+  },
+  "killedPid": 19020,
+  "staleWait": {
+    "window": [
+      440,
+      636
+    ],
+    "shell": {
+      "top": 0,
+      "bottom": 635,
+      "h": 635,
+      "w": 440
+    },
+    "deadStripPx": 1,
+    "overflow": [
+      0,
+      0
+    ],
+    "pill": "Waiting",
+    "prov": "STALE",
+    "reason": "Waiting / Stale frame link",
+    "lanes": [
+      "LEFT -",
+      "CENTER 2.0 m",
+      "RIGHT -"
+    ],
+    "obstacles": [
+      "#43 chair CENTER 2.00 m (SIM) static"
+    ],
+    "alerts": [
+      "13:26:59 Person at 2.5 meters ahead. Slow down.",
+      "13:26:59 Person at 1 meter ahead. Please stop.",
+      "13:26:59 Person at 1 meter ahead. Please stop."
+    ],
+    "drawer": null,
+    "muted": true,
+    "emergency": false,
+    "waitedMs": 1648
+  },
+  "frameDown": {
+    "ok": false,
+    "reason": "TypeError: Failed to fetch",
+    "engine": "stopped"
+  },
+  "liveBack": {
+    "window": [
+      440,
+      636
+    ],
+    "shell": {
+      "top": 0,
+      "bottom": 635,
+      "h": 635,
+      "w": 440
+    },
+    "deadStripPx": 1,
+    "overflow": [
+      0,
+      0
+    ],
+    "pill": "Stop",
+    "prov": "SIMULATED",
+    "reason": "Critical risk: person (track #1)",
+    "lanes": [
+      "LEFT -",
+      "CENTER 5.0 m",
+      "RIGHT -"
+    ],
+    "obstacles": [
+      "#1 person CENTER 5.00 m (SIM) 0.12 m/s"
+    ],
+    "alerts": [
+      "13:27:07 Person at 1 meter ahead. Please stop.",
+      "13:27:07 Person at 1 meter ahead. Please stop.",
+      "13:27:07 Person at 1.5 meters ahead. Please stop."
+    ],
+    "drawer": null,
+    "muted": false,
+    "emergency": true,
+    "waitedMs": 813
+  },
+  "frameRecovered": {
+    "ok": true,
+    "seq": 455,
+    "scenario": "approaching_person",
+    "decision": "CONTINUE",
+    "provenance": "SIMULATED",
+    "audio_muted": false,
+    "coverage": 100,
+    "obstacles": 1,
+    "engine": "healthy"
+  },
+  "engineAfterRestart": {
+    "state": "healthy",
+    "pid": 32892,
+    "port": 8765,
+    "token": "de98ccd5036968e92c5793ce626ce5302120749d0f5b8a2f",
+    "uptimeSeconds": 1,
+    "lastError": null,
+    "isExternal": false
+  },
+  "stopWait": {
+    "window": [
+      440,
+      636
+    ],
+    "shell": {
+      "top": 0,
+      "bottom": 635,
+      "h": 635,
+      "w": 440
+    },
+    "deadStripPx": 1,
+    "overflow": [
+      0,
+      0
+    ],
+    "pill": "Stop",
+    "prov": "SIMULATED",
+    "reason": "Person at 0.8m (SIMULATED)",
+    "lanes": [
+      "LEFT -",
+      "CENTER 0.8 m",
+      "RIGHT -"
+    ],
+    "obstacles": [
+      "#1 person CENTER 0.80 m (SIM) 0.42 m/s"
+    ],
+    "alerts": [
+      "13:27:07 Person at 1 meter ahead. Please stop.",
+      "13:27:07 Person at 1 meter ahead. Please stop.",
+      "13:27:07 Person at 1.5 meters ahead. Please stop."
+    ],
+    "drawer": null,
+    "muted": false,
+    "emergency": true,
+    "waitedMs": 1
+  },
+  "demoWait": {
+    "window": [
+      440,
+      843
+    ],
+    "shell": {
+      "top": 0,
+      "bottom": 842,
+      "h": 842,
+      "w": 440
+    },
+    "deadStripPx": 1,
+    "overflow": [
+      0,
+      0
+    ],
+    "pill": "Continue",
+    "prov": "SIMULATED",
+    "reason": "Path ahead clear",
+    "lanes": [
+      "LEFT -",
+      "CENTER 4.3 m",
+      "RIGHT -"
+    ],
+    "obstacles": [
+      "#1 person CENTER 4.28 m 0.45 m/s"
+    ],
+    "alerts": [],
+    "drawer": "Link: | Standalone demo | Engine: | stopped | Endpoint: | http://127.0.0.1:8765/telemetry | Frame: | 2 (0 ms ago) | State: | listening | Motion: | Full | Simulated telemetry. Start SINA with --telemetry-port 8765 for live data. | Restart Engine | Minimize | Quit",
+    "muted": false,
+    "emergency": false,
+    "waitedMs": 56428
+  },
+  "restored": {
+    "window": [
+      440,
+      856
+    ],
+    "shell": {
+      "top": 0,
+      "bottom": 855,
+      "h": 855,
+      "w": 440
+    },
+    "deadStripPx": 1,
+    "overflow": [
+      0,
+      0
+    ],
+    "pill": "Stop",
+    "prov": "SIMULATED",
+    "reason": "Imminent collision: person (track #1) (TTC 0.9s)",
+    "lanes": [
+      "LEFT -",
+      "CENTER 0.8 m",
+      "RIGHT -"
+    ],
+    "obstacles": [
+      "#1 person CENTER 0.80 m (SIM) 0.90 m/s"
+    ],
+    "alerts": [
+      "13:28:11 Person at 1 meter ahead. Please stop.",
+      "13:28:11 Person at 1.5 meters ahead. Please stop.",
+      "13:28:11 Person at 2.5 meters ahead. Slow down."
+    ],
+    "drawer": "Link: | Live (SINA bridge) | Engine: | healthy (PID: 31824) | Endpoint: | http://127.0.0.1:8765/telemetry | Frame: | 160 (0 ms ago) | State: | emergency_stop | Motion: | Full | Streaming frames from the SINA Python pipeline. | Restart Engine | Minimize | Quit",
+    "muted": false,
+    "emergency": true,
+    "waitedMs": 2
+  }
+}

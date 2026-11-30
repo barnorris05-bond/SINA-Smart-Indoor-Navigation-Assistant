@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useNotchState } from './hooks/useNotchState';
 import { useReducedMotion } from './hooks/useReducedMotion';
 import { useBackendTelemetry } from './hooks/useBackendTelemetry';
@@ -56,6 +56,9 @@ export const App: React.FC = () => {
   // logic cannot silently re-enable click interception.
   const [clickThroughLocked, setClickThroughLocked] = useState(false);
   const [engineStatus, setEngineStatus] = useState<EngineStatus | null>(null);
+  // The native window must track the rendered panel: any transparent
+  // remainder of the window still receives clicks while expanded.
+  const shellRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     if (!isElectron) return;
@@ -123,14 +126,43 @@ export const App: React.FC = () => {
 
   const isExpanded = state !== 'idle' && !isWakingUp;
 
-  // Resize native window in Electron to match UI state.
+  // Resize native window in Electron to match UI state. The expanded height is
+  // measured from the panel instead of hardcoded: a window taller than the
+  // panel leaves a transparent strip that silently swallows desktop clicks,
+  // and a shorter one clips the HUD.
   useEffect(() => {
     if (!window.electronAPI || isWakingUp) return;
     if (state === 'idle') {
       window.electronAPI.resizeWindow(240, 52, !reducedMotion);
-    } else {
-      window.electronAPI.resizeWindow(440, diagnosticOpen ? 820 : 660, !reducedMotion);
+      return;
     }
+    const shell = shellRef.current;
+    if (!shell) return;
+
+    let pending = 0;
+    let lastHeight = 0;
+    const applyMeasuredHeight = () => {
+      pending = 0;
+      const height = Math.ceil(shell.getBoundingClientRect().height);
+      if (height < 40 || Math.abs(height - lastHeight) <= 1) return;
+      lastHeight = height;
+      window.electronAPI?.resizeWindow(440, height, !reducedMotion);
+    };
+    const schedule = () => {
+      if (!pending) pending = window.requestAnimationFrame(applyMeasuredHeight);
+    };
+
+    const observer = new ResizeObserver(schedule);
+    observer.observe(shell);
+    // Measure immediately, then again once the expand transition has settled.
+    schedule();
+    const settle = window.setTimeout(schedule, 520);
+
+    return () => {
+      observer.disconnect();
+      window.clearTimeout(settle);
+      if (pending) window.cancelAnimationFrame(pending);
+    };
   }, [state, diagnosticOpen, reducedMotion, isWakingUp]);
 
   // Click-through management for Electron desktop overlay
@@ -200,6 +232,7 @@ export const App: React.FC = () => {
 
   const hudElement = (
     <div
+      ref={shellRef}
       className={`notch-island-shell ${isExpanded ? 'expanded' : ''} ${state === 'emergency_stop' ? 'emergency_stop' : ''}`}
       style={isWakingUp && isElectron ? { marginTop: '14px' } : undefined}
       onPointerEnter={handleCapsulePointerEnter}

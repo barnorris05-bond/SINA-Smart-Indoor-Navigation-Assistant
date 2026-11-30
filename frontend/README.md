@@ -15,11 +15,17 @@ npm run typecheck && npm run build
 ```
 
 ## Modes
-- **Demo (default):** no backend needed. A built-in simulator replays the five scenarios.
+- **Demo:** no backend needed. A built-in simulator replays the five scenarios, and the
+  diagnostics drawer labels it `Standalone demo` so simulated data is never read as live.
 - **Live:** start SINA with the bridge (see INTEGRATION.md). The UI auto-connects to
-  `http://127.0.0.1:8765/telemetry`, switches from demo to live on the first frame, and falls
-  back to demo (retrying every 4 s) if the bridge goes away. Override the base URL with
+  `http://127.0.0.1:8765/telemetry` and switches to live on the first frame; the simulator
+  stops as soon as a stream attaches. Retries are 2 s and only one stream loop may exist at a
+  time. Override the base URL with
   `localStorage.setItem('SINA_TELEMETRY_BASE', 'http://127.0.0.1:9000')`.
+- **Stale:** when a live stream ends the HUD keeps the last frame, marks it `STALE`, withdraws
+  the decision and shows `Waiting`. A live link is never downgraded to the simulator; in
+  Electron the engine supervisor restarts the engine and the stream re-attaches by itself.
+  The simulator is only entered before any live frame has ever arrived (15 failed attempts).
 
 ## UI
 - Collapsed pill shows the current decision. `STOP` auto-expands the HUD; it auto-collapses

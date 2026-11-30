@@ -84,16 +84,14 @@ export async function postControl(patch: Partial<Controls>): Promise<Controls> {
   if (token) {
     headers['Authorization'] = `Bearer ${token}`;
   }
-  const isLoopbackTarget = getBaseUrl().includes('127.0.0.1') || getBaseUrl().includes('localhost');
-  const fetchOptions: RequestInit & { targetAddressSpace?: string } = {
+  // `targetAddressSpace` is intentionally omitted: Chromium rejects 'loopback'
+  // as an IPAddressSpace value and the request never leaves the renderer.
+  const fetchOptions: RequestInit = {
     method: 'POST',
     headers,
     body: JSON.stringify(patch),
     signal: controller.signal,
   };
-  if (isLoopbackTarget) {
-    fetchOptions.targetAddressSpace = 'loopback';
-  }
   try {
     const res = await fetch(`${getBaseUrl()}/control`, fetchOptions);
     if (!res.ok) throw new Error(`HTTP ${res.status}`);

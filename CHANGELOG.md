@@ -4,6 +4,33 @@ All notable changes to the Smart Indoor Navigation Assistant (SINA) project will
 
 ---
 
+## - 2026-11-30 (Electron HUD acceptance: live telemetry repaired)
+
+### Fixed
+- **The HUD could never attach to the engine (critical)**: `useBackendTelemetry` and `postControl`
+  passed `targetAddressSpace: 'loopback'`, which Chromium rejects (`'loopback'` is not an
+  `IPAddressSpace` member). Every telemetry fetch threw before leaving the renderer, so a
+  healthy engine on `127.0.0.1:8765` showed up as `Standalone demo`. The hint is gone; the
+  loopback request is made without it.
+- **A crashed engine was never restarted (critical)**: `EngineSupervisor.handleUnexpectedExit`
+  parked the state at `starting` before retrying, and `start()` treats `starting` as "launch
+  already in flight" and returns early. The engine stayed dead while the HUD reported
+  "starting". The retry now runs from `stopped`, and a recovered engine clears `lastError`.
+- **Renderer opened overlapping SSE retry chains**: each bridge-config change started another
+  `connectFetchStream` loop, so failures accumulated and the demo fallback appeared while a
+  healthy bridge was reachable. A generation guard now keeps exactly one stream loop.
+- **The expanded window swallowed desktop clicks**: the window was hardcoded 660/820 px while
+  the panel rendered ~620 px, leaving an invisible 40 px input-catching strip. The window
+  height is now measured from the rendered panel (ResizeObserver + settle pass).
+- **HUD polish**: diagnostics no longer show a negative "ms ago"; obstacle rows keep
+  `2.42 m (SIM)` on one line instead of wrapping.
+
+### Added
+- `docs/SINA_ELECTRON_HUD_VISUAL_ACCEPTANCE_AND_INTEGRATION_REPORT.md` and the Electron
+  renderer screenshots plus `acceptance-log.json` under `docs/evidence/electron-hud/`.
+
+---
+
 ## - 2026-11-30 (Complete System Integration, Engine Lifecycle Supervision & Windows Installer Release)
 ### Added
 - **Python Engine Supervisor (`engineSupervisor.ts`)**: Built-in process manager for Electron desktop mode. Automatically discovers Python runtime (virtual environment, system interpreter, or bundled binary), launches the SINA backend headless pipeline with cryptographically secure session tokens, verifies bridge health via `/health`, monitors process state, and guarantees clean termination (zero orphaned processes or locked camera handles).

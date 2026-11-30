@@ -75,6 +75,8 @@ export class EngineSupervisor {
   private setState(newState: EngineState, error: string | null = null): void {
     this.state = newState;
     if (error !== null) this.lastError = error;
+    // A recovered engine must not keep advertising the crash that preceded it.
+    else if (newState === 'healthy') this.lastError = null;
     this.notifyStatus();
   }
 
@@ -414,7 +416,10 @@ export class EngineSupervisor {
 
     if (this.restartCount <= 3) {
       console.log(`[EngineSupervisor] Auto-restarting engine (attempt ${this.restartCount}/3) in 2s...`);
-      this.setState('starting', `Process exited with code ${exitCode}; restarting...`);
+      // start() treats 'starting' as "a launch is already in flight" and
+      // returns early, so leaving the state there would wedge the supervisor
+      // and the engine would never actually come back.
+      this.setState('stopped', `Process exited with code ${exitCode}; restarting...`);
       setTimeout(() => {
         this.start(config).catch(() => {});
       }, 2000);

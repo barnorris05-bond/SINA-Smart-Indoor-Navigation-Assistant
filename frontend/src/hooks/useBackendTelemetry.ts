@@ -84,8 +84,14 @@ export function useBackendTelemetry() {
       }
     }
 
-    const connectFetchStream = async () => {
-      if (cancelled) return;
+    // Exactly one stream loop may exist: without this generation guard every
+    // bridge-config change (and every aborted attempt) started another retry
+    // chain, so failures piled up and the demo fallback triggered in seconds
+    // even while a healthy bridge was reachable.
+    let generation = 0;
+
+    const connectFetchStream = async (myGeneration: number) => {
+      if (cancelled || myGeneration !== generation) return;
       if (abortController) {
         abortController.abort();
       }
@@ -95,14 +101,13 @@ export function useBackendTelemetry() {
       if (token) {
         headers['Authorization'] = `Bearer ${token}`;
       }
-      const isLoopbackTarget = getBaseUrl().includes('127.0.0.1') || getBaseUrl().includes('localhost');
-      const fetchOpts: RequestInit & { targetAddressSpace?: string } = {
+      // No `targetAddressSpace` hint here: Chromium validates it against
+      // IPAddressSpace, where 'loopback' is not a member, so setting it made
+      // the fetch throw synchronously and the HUD could never attach.
+      const fetchOpts: RequestInit = {
         signal: abortController.signal,
         headers,
       };
-      if (isLoopbackTarget) {
-        fetchOpts.targetAddressSpace = 'loopback';
-      }
 
       try {
         const res = await fetch(getTelemetryUrl(), fetchOpts);
@@ -122,7 +127,7 @@ export function useBackendTelemetry() {
         const decoder = new TextDecoder();
         let buffer = '';
 
-        while (!cancelled) {
+        while (!cancelled && myGeneration === generation) {
           const { done, value } = await reader.read();
           if (done) break;
           buffer += decoder.decode(value, { stream: true });
@@ -145,7 +150,7 @@ export function useBackendTelemetry() {
           }
         }
       } catch (err: any) {
-        if (cancelled) return;
+        if (cancelled || myGeneration !== generation) return;
         // Fail-safe link loss handling:
         // If we were previously live, transition to STALE, freeze last frame, withdraw decision,
         // and NEVER switch to demo/simulator.
@@ -162,24 +167,28 @@ export function useBackendTelemetry() {
           }
         }
       } finally {
-        if (!cancelled) {
-          retryTimer = window.setTimeout(connectFetchStream, RETRY_MS);
+        if (!cancelled && myGeneration === generation) {
+          retryTimer = window.setTimeout(() => connectFetchStream(myGeneration), RETRY_MS);
         }
       }
     };
 
     // Listen for dynamic bridge token / port registration (from Electron IPC)
-    const unsubBridge = onBridgeConfigChange(() => {
-      if (!cancelled) {
-        if (retryTimer !== undefined) {
-          window.clearTimeout(retryTimer);
-          retryTimer = undefined;
-        }
-        connectFetchStream();
+    const reconnect = () => {
+      generation += 1;
+      if (retryTimer !== undefined) {
+        window.clearTimeout(retryTimer);
+        retryTimer = undefined;
       }
+      if (abortController) abortController.abort();
+      connectFetchStream(generation);
+    };
+
+    const unsubBridge = onBridgeConfigChange(() => {
+      if (!cancelled) reconnect();
     });
 
-    connectFetchStream();
+    reconnect();
     const clock = window.setInterval(() => setNow(Date.now()), 500);
 
     return () => {
@@ -203,7 +212,9 @@ export function useBackendTelemetry() {
     }
   }, []);
 
-  const frameAgeMs = lastFrameAt.current ? now - lastFrameAt.current : null;
+  // A frame can arrive after the last 500ms clock tick, so clamp: a negative
+  // "ms ago" in the diagnostics drawer is nonsense.
+  const frameAgeMs = lastFrameAt.current ? Math.max(0, now - lastFrameAt.current) : null;
   const isStale = mode === 'stale' || (mode === 'live' && frameAgeMs !== null && frameAgeMs > STALE_AFTER_MS);
   const effectiveMode: LinkMode = isStale ? 'stale' : mode;
 
