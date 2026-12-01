@@ -1123,6 +1123,15 @@ body.is-electron [role="button"] {
   box-shadow: 0 8px 24px -4px rgba(0, 0, 0, 0.45);
 }
 
+@media (max-width: 440px) {
+  .sina-web-navbar {
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 8px;
+    border-radius: 22px;
+  }
+}
+
 .sina-web-brand {
   display: flex;
   align-items: center;

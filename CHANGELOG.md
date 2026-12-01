@@ -4,6 +4,25 @@ All notable changes to the Smart Indoor Navigation Assistant (SINA) project will
 
 ---
 
+## - 2026-12-01 (Renderer build restored for hosted deployments)
+
+### Fixed
+- **`npm run build:renderer` no longer existed in the released 0.4.2 manifest (critical)**: the
+  0.4.2 release commit (`95831f5`) dropped `scripts`, `devDependencies` and the electron-builder
+  `build` block from `frontend/package.json` while bumping the version, so every fresh install —
+  including Vercel's Production build — failed with `npm error Missing script: "build:renderer"`.
+  The full manifest is restored at version 0.4.2 (lockfile was never changed and remains in sync),
+  and `engines.node` now states the Node floor the build needs.
+- **Vercel installs are reproducible**: `vercel.json` installs with `npm ci` instead of
+  `npm install`, so a manifest/lockfile mismatch fails the build loudly instead of silently
+  installing a partial dependency set.
+
+### Docs
+- `docs/VERCEL_RENDERER_BUILD_RECOVERY_AND_FINAL_REVIEW.md`: root cause, reproduction, fixes,
+  verification results, Vercel settings and remaining limitations.
+
+---
+
 ## - 2026-11-30 (Electron HUD acceptance: live telemetry repaired)
 
 ### Fixed
