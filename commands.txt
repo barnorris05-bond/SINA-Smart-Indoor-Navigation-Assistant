@@ -47,31 +47,37 @@ python -m unittest discover -s tests -t .             # same suite, stdlib runne
 python -m compileall . -x "\.venv"                    # syntax check the whole tree
 
 # ---------------------------------------------------------------
-# 5. Recorded input (needs requirements-oak.txt for YOLO)
+# 5. Recorded input (motion heuristic is the default)
 # ---------------------------------------------------------------
-pip install -r requirements-oak.txt
-python main.py --video corridor.mp4 --weights yolo11n.pt
 python main.py --image-dir frames/ --headless --no-audio
-python main.py --weights models/yolo11s-custom.pt --video corridor.mp4
+python main.py --video corridor.mp4 --headless --no-audio
+
+# Authorized model-backed detection (verify license/provenance first)
+pip install -r requirements-vision.txt
+python main.py --video corridor.mp4 --detector yolo --weights models/authorized-model.pt
 
 # ---------------------------------------------------------------
 # 6. OAK-D hardware (REQUIRES a USB 3.x port and cable)
 # ---------------------------------------------------------------
-# USB 2.0 is a hard failure for the stereo path, not a degraded mode.
+# USB 2.0 disables stereo depth; RGB may remain available.
 python -m tests.hardware.probe_device_connection
 python -m tests.hardware.probe_depth_stream --preview
 python -m tests.hardware.probe_oak_stereo_diagnostic
 python main.py --provider oak --visualize             # MEASURED depth badges
 
 # ---------------------------------------------------------------
-# 7. Notch HUD frontend (optional: loopback telemetry + Electron pill)
+# 7. Notch HUD frontend (Node.js >=22.12; optional Electron pill)
 # ---------------------------------------------------------------
 python main.py --scenario mixed --headless --no-audio --telemetry-port 8765
 curl http://127.0.0.1:8765/health                         # {"ok": true}
-cd frontend && npm install                                # once
-cd frontend && npm run electron:dev                       # floating notch
-cd frontend && npm run dev                                # browser at :5173
-cd frontend && npm run typecheck && npm run build
+Push-Location frontend
+npm ci                                                    # locked dependencies
+npm run typecheck
+npm run build
+# Start either frontend in its own terminal; stop it with Ctrl+C:
+npm run electron:dev                                      # floating notch
+# or: npm run dev                                          # browser at :5173
+Pop-Location
 
 # ---------------------------------------------------------------
 # 8. One-command launcher (SINA + notch frontend together)

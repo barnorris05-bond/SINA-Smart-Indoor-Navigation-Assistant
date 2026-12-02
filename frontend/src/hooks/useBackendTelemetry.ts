@@ -4,6 +4,8 @@ import type {
 } from '../types/notch';
 import { getAuthToken, getBaseUrl, getTelemetryUrl, postControl, shouldAutoConnect, onBridgeConfigChange } from '../services/backendApi';
 import { createSimulator } from '../services/simulator';
+import type { SimulatorProfile } from '../services/simulator';
+import { isTelemetryFrame, staleTelemetryFrame } from '../services/telemetryState';
 
 const DEFAULT_CONTROLS: Controls = {
   scenario: 'approaching_person',
@@ -19,10 +21,14 @@ export function useBackendTelemetry() {
   const [frame, setFrame] = useState<TelemetryFrame | null>(null);
   const [alerts, setAlerts] = useState<AlertEntry[]>([]);
   const [controls, setControls] = useState<Controls>(DEFAULT_CONTROLS);
+  const [simulatorProfile, setSimulatorProfileState] = useState<SimulatorProfile>('normal');
   const [now, setNow] = useState(() => Date.now());
 
   const controlsRef = useRef(controls);
   controlsRef.current = controls;
+  const simulatorProfileRef = useRef(simulatorProfile);
+  simulatorProfileRef.current = simulatorProfile;
+  const simulatorRef = useRef<ReturnType<typeof createSimulator> | null>(null);
   const modeRef = useRef<LinkMode>('connecting');
   const lastFrameAt = useRef(0);
   const alertId = useRef(0);
@@ -39,6 +45,7 @@ export function useBackendTelemetry() {
     let simTimer: number | undefined;
     let retryTimer: number | undefined;
     const sim = createSimulator();
+    simulatorRef.current = sim;
 
     const pushFrame = (f: TelemetryFrame) => {
       lastFrameAt.current = Date.now();
@@ -61,7 +68,10 @@ export function useBackendTelemetry() {
     const startSim = () => {
       if (simTimer !== undefined || cancelled) return;
       updateMode('demo');
-      simTimer = window.setInterval(() => pushFrame(sim.next(controlsRef.current)), 200);
+      simTimer = window.setInterval(
+        () => pushFrame(sim.next(controlsRef.current, simulatorProfileRef.current)),
+        200,
+      );
     };
 
     if (!shouldAutoConnect()) {
@@ -89,6 +99,7 @@ export function useBackendTelemetry() {
     // chain, so failures piled up and the demo fallback triggered in seconds
     // even while a healthy bridge was reachable.
     let generation = 0;
+    let warnedInvalidTelemetry = false;
 
     const connectFetchStream = async (myGeneration: number) => {
       if (cancelled || myGeneration !== generation) return;
@@ -137,14 +148,24 @@ export function useBackendTelemetry() {
           for (const line of lines) {
             const trimmed = line.trim();
             if (trimmed.startsWith('data: ')) {
+              let parsed: unknown;
               try {
-                const f = JSON.parse(trimmed.slice(6)) as TelemetryFrame;
-                pushFrame(f);
-                if (modeRef.current !== 'live') {
-                  updateMode('live');
-                }
+                parsed = JSON.parse(trimmed.slice(6));
               } catch {
-                /* ignore malformed frame */
+                parsed = null;
+              }
+              if (!isTelemetryFrame(parsed)) {
+                updateMode('stale');
+                if (!warnedInvalidTelemetry) {
+                  console.warn('SINA bridge sent an invalid telemetry frame; waiting for valid data.');
+                  warnedInvalidTelemetry = true;
+                }
+                continue;
+              }
+              warnedInvalidTelemetry = false;
+              pushFrame(parsed);
+              if (modeRef.current !== 'live') {
+                updateMode('live');
               }
             }
           }
@@ -194,6 +215,7 @@ export function useBackendTelemetry() {
     return () => {
       cancelled = true;
       unsubBridge();
+      if (simulatorRef.current === sim) simulatorRef.current = null;
       if (abortController) {
         abortController.abort();
       }
@@ -204,12 +226,27 @@ export function useBackendTelemetry() {
   }, []);
 
   const setControl = useCallback((patch: Partial<Controls>) => {
+    const isBrowser = typeof window !== 'undefined' && !window.electronAPI;
+    if (
+      isBrowser &&
+      modeRef.current === 'demo' &&
+      (patch.scenario !== undefined || patch.depth_provider !== undefined)
+    ) {
+      simulatorRef.current?.reset();
+      setAlerts([]);
+    }
     setControls((prev) => ({ ...prev, ...patch }));
     if (modeRef.current === 'live') {
       postControl(patch).catch(() => {
         /* bridge may be read-only; frame fields stay the source of truth */
       });
     }
+  }, []);
+
+  const setSimulatorProfile = useCallback((profile: SimulatorProfile) => {
+    simulatorRef.current?.reset();
+    setAlerts([]);
+    setSimulatorProfileState(profile);
   }, []);
 
   // A frame can arrive after the last 500ms clock tick, so clamp: a negative
@@ -222,12 +259,7 @@ export function useBackendTelemetry() {
   const effectiveFrame: TelemetryFrame | null = useMemo(() => {
     if (!frame) return null;
     if (effectiveMode === 'stale') {
-      return {
-        ...frame,
-        provenance: 'STALE',
-        decision: null as any,
-        reason: 'Waiting / Stale frame link',
-      };
+      return staleTelemetryFrame(frame);
     }
     return frame;
   }, [frame, effectiveMode]);
@@ -258,5 +290,7 @@ export function useBackendTelemetry() {
     setControl,
     frameAgeMs,
     isExternalSource,
+    simulatorProfile,
+    setSimulatorProfile,
   };
 }

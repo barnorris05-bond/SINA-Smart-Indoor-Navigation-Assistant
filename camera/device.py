@@ -58,6 +58,7 @@ class Frame:
     depth_mm: Optional[np.ndarray] = None  # (H, W) uint16 mm; synthetic only
     truth: Tuple[TruthObject, ...] = ()    # synthetic only
     source: str = ""
+    captured_at: Optional[float] = None     # monotonic clock, when known
 
     @property
     def shape(self) -> Tuple[int, int]:

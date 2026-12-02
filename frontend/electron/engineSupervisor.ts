@@ -1,5 +1,5 @@
 import { app } from 'electron';
-import { spawn, exec, ChildProcess } from 'child_process';
+import { spawn, execFile, ChildProcess } from 'child_process';
 import fs from 'fs';
 import path from 'path';
 import crypto from 'crypto';
@@ -34,7 +34,7 @@ export class EngineSupervisor {
   private lastRestartTime = 0;
 
   constructor() {
-    this.token = process.env.SINA_BRIDGE_TOKEN || crypto.randomBytes(24).toString('hex');
+    this.token = (!app.isPackaged && process.env.SINA_BRIDGE_TOKEN) || crypto.randomBytes(24).toString('hex');
     this.setupProcessCleanup();
   }
 
@@ -113,6 +113,20 @@ export class EngineSupervisor {
   }
 
   private findPythonAndEntry(): { pythonPath: string; entryPath: string; isBundledExe: boolean } {
+    if (app.isPackaged) {
+      const engineDir = path.join(process.resourcesPath, 'engine');
+      const bundledExe = path.join(engineDir, 'sina-engine.exe');
+      if (fs.existsSync(bundledExe)) {
+        return { pythonPath: bundledExe, entryPath: '', isBundledExe: true };
+      }
+
+      return {
+        pythonPath: path.join(process.resourcesPath, 'python', 'python.exe'),
+        entryPath: path.join(engineDir, 'main.py'),
+        isBundledExe: false,
+      };
+    }
+
     // 1. Check for bundled engine executable (e.g. from PyInstaller in resources)
     const bundledExePaths = [
       path.join(process.resourcesPath || '', 'engine', 'sina-engine.exe'),
@@ -125,7 +139,6 @@ export class EngineSupervisor {
     }
 
     // 2. Locate main.py entry point and pair with dedicated .venv if present
-    const userProfile = process.env.USERPROFILE || '';
     const candidateEntries = [
       process.env.SINA_ROOT ? path.join(process.env.SINA_ROOT, 'main.py') : '',
       path.join(process.resourcesPath || '', 'engine', 'main.py'),
@@ -308,11 +321,19 @@ export class EngineSupervisor {
       console.warn('[EngineSupervisor] Unable to open engine.log stream:', e);
     }
 
-    const env = {
-      ...process.env,
+    const env: NodeJS.ProcessEnv = {};
+    for (const name of [
+      'PATH', 'SystemRoot', 'WINDIR', 'TEMP', 'TMP', 'USERPROFILE',
+      'LOCALAPPDATA', 'APPDATA', 'PROGRAMDATA', 'HOMEDRIVE', 'HOMEPATH',
+      'CUDA_PATH', 'HOME', 'TMPDIR', 'LANG', 'LC_ALL',
+    ]) {
+      const value = process.env[name];
+      if (value) env[name] = value;
+    }
+    Object.assign(env, {
       PYTHONUNBUFFERED: '1',
       SINA_BRIDGE_TOKEN: this.token || '',
-    };
+    });
 
     try {
       const child = spawn(pythonPath, args, {
@@ -455,7 +476,7 @@ export class EngineSupervisor {
       const timer = setTimeout(() => {
         if (pid) {
           if (process.platform === 'win32') {
-            exec(`taskkill /pid ${pid} /T /F`, () => done());
+            this.killWindowsProcessTree(pid, done);
           } else {
             try { child.kill('SIGKILL'); } catch {}
             done();
@@ -487,13 +508,8 @@ export class EngineSupervisor {
     const clean = () => {
       if (this.process && this.pid && !this.isExternal) {
         console.log('[EngineSupervisor] Cleaning up child process on app termination...');
-        try {
-          if (process.platform === 'win32') {
-            exec(`taskkill /pid ${this.pid} /T /F`);
-          } else {
-            this.process.kill('SIGKILL');
-          }
-        } catch {}
+        if (process.platform === 'win32') this.killWindowsProcessTree(this.pid);
+        else this.process.kill('SIGKILL');
       }
     };
 
@@ -502,5 +518,13 @@ export class EngineSupervisor {
     process.on('exit', clean);
     process.on('SIGINT', () => { clean(); process.exit(0); });
     process.on('SIGTERM', () => { clean(); process.exit(0); });
+  }
+
+  private killWindowsProcessTree(pid: number, callback?: () => void): void {
+    if (!Number.isSafeInteger(pid) || pid <= 0) {
+      callback?.();
+      return;
+    }
+    execFile('taskkill', ['/pid', String(pid), '/T', '/F'], { windowsHide: true }, () => callback?.());
   }
 }

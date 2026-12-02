@@ -58,25 +58,39 @@ class TestPlanValidation(unittest.TestCase):
                 mock.patch.dict(sys.modules, modules):
             return plan(*argv)
 
-    def test_video_and_image_dir_default_to_auto_detector_and_config_mock_mode(self):
-        # `auto` now resolves to a real detector at plan time (onnx when a
-        # model is present, yolo when ultralytics is importable, motion
-        # otherwise); mock_mode still comes from config, never forced.
+    def test_video_and_image_dir_default_to_motion_without_explicit_model(self):
         for flag in ("--video", "--image-dir"):
             p = plan(flag, "x")
-            self.assertIn(p.detector, ("onnx", "yolo", "motion"))
+            self.assertEqual(p.detector, "motion")
             self.assertIsNone(p.mock_mode)
 
     def test_camera_with_mock_depth(self):
-        p = self.plan_detector("models/yolov8n.onnx", False, "--camera")
+        p = self.plan_detector(
+            "models/yolov8n.onnx", False, "--camera", "--weights", "models/yolov8n.onnx"
+        )
         self.assertEqual((p.source_kind, p.provider, p.detector),
                          ("camera", "mock", "onnx"))
 
-    def test_auto_detector_falls_back_to_yolo_without_an_onnx_model(self):
-        self.assertEqual(self.plan_detector(None, True, "--camera").detector, "yolo")
+    def test_auto_detector_does_not_select_unverified_repository_weights(self):
+        self.assertEqual(self.plan_detector(None, True, "--camera").detector, "motion")
 
     def test_auto_detector_falls_back_to_motion_without_onnx_or_ultralytics(self):
         self.assertEqual(self.plan_detector(None, False, "--camera").detector, "motion")
+
+    def test_auto_detector_uses_an_explicit_local_yolo_model(self):
+        with tempfile.TemporaryDirectory() as directory:
+            weights = Path(directory) / "authorized.pt"
+            weights.write_bytes(b"fixture")
+            with mock.patch("app.cli.resolve_weights", return_value=str(weights)):
+                p = self.plan_detector(
+                    None, True, "--camera", "--weights", str(weights)
+                )
+        self.assertEqual(p.detector, "yolo")
+
+    def test_auto_detector_rejects_missing_explicit_model(self):
+        with mock.patch("app.cli.resolve_weights", return_value="missing.pt"):
+            with self.assertRaisesRegex(CliError, "model not found locally"):
+                plan("--camera", "--weights", "missing.pt")
 
     def test_motion_detector_is_accepted_for_live_sources(self):
         self.assertEqual(plan("--camera", "--detector", "motion").detector, "motion")
@@ -85,6 +99,10 @@ class TestPlanValidation(unittest.TestCase):
         with mock.patch("vision.onnx_detector.resolve_onnx_model", return_value=None):
             with self.assertRaises(CliError):
                 plan("--camera", "--detector", "onnx")
+
+    def test_explicit_yolo_requires_weights(self):
+        with self.assertRaisesRegex(CliError, "requires an explicit local --weights"):
+            plan("--camera", "--detector", "yolo")
 
     def test_provider_oak_implies_camera(self):
         p = plan("--provider", "oak")
@@ -203,6 +221,7 @@ class TestProviderFactory(unittest.TestCase):
 
 class TestWeightsResolution(unittest.TestCase):
     def test_default_resolves_against_project_root_not_cwd(self):
+        """Holds whether or not the weights file is present (CI ships none)."""
         old = os.getcwd()
         with tempfile.TemporaryDirectory() as d:
             os.chdir(d)
@@ -224,10 +243,34 @@ class TestWeightsResolution(unittest.TestCase):
             self.assertEqual(Path(resolve_weights("_probe_weights.pt")), probe.resolve())
         finally:
             probe.unlink()
-        self.assertEqual(resolve_weights("missing_model.pt"), "missing_model.pt")
+        # A missing relative name is still anchored at the project root, never
+        # at the cwd - see test_missing_weights_never_resolve_against_cwd.
+        self.assertEqual(Path(resolve_weights("missing_model.pt")),
+                         PROJECT_ROOT / "missing_model.pt")
+
+    def test_missing_weights_never_resolve_against_cwd(self):
+        """A checkout without weights (CI) must behave like a developer tree."""
+        name = "definitely-absent-weights.pt"
+        old = os.getcwd()
+        with tempfile.TemporaryDirectory() as d:
+            os.chdir(d)
+            try:
+                got = resolve_weights(name)
+                default = resolve_weights()
+            finally:
+                os.chdir(old)
+        self.assertTrue(Path(got).is_absolute(), got)
+        self.assertEqual(Path(got), PROJECT_ROOT / name)
+        self.assertEqual(Path(default), PROJECT_ROOT / "yolo11n.pt")
+        self.assertNotIn(d, str(got))
+
+    def test_yolo_missing_weights_fail_without_automatic_download(self):
+        from vision.yolo_detector import YOLODetector
+        with self.assertRaisesRegex(RuntimeError, "automatic model downloads are disabled"):
+            YOLODetector("missing-authorized-model.pt").load_model()
 
     def test_cli_default_weights_flag(self):
-        self.assertEqual(build_parser().parse_args([]).weights, "yolo11n.pt")
+        self.assertIsNone(build_parser().parse_args([]).weights)
         self.assertEqual(build_parser().parse_args(["--weights", "a.pt"]).weights, "a.pt")
 
 
@@ -256,6 +299,69 @@ class TestLazyImports(unittest.TestCase):
         proc = subprocess.run([sys.executable, "-c", code], cwd=REPO,
                               capture_output=True, text=True, timeout=60)
         self.assertEqual(proc.stdout.strip(), "[]", proc.stderr)
+
+
+class RunBannerDepthProvenanceTest(unittest.TestCase):
+    """The startup banner must never overstate what the depth numbers are."""
+
+    class _Source:
+        name = "webcam:0"
+
+    class _Detector:
+        pass
+
+    @staticmethod
+    def _plan(provider: str):
+        from app.cli import RunPlan
+        return RunPlan(provider=provider, source_kind="camera", detector="motion",
+                       mock_mode=None, audio_mode="console", headless=True)
+
+    def test_mock_is_labelled_simulated(self):
+        from app.cli import _banner
+        class _Provider:
+            name = "mock"
+        text = _banner(self._plan("mock"), self._Source(), self._Detector(),
+                       _Provider(), "console")
+        self.assertIn("SIMULATED", text)
+        self.assertNotIn("MEASURED", text)
+
+    def test_monocular_is_estimated_not_measured(self):
+        from app.cli import _banner
+        class _Provider:
+            name = "monocular"
+        text = _banner(self._plan("monocular"), self._Source(), self._Detector(),
+                       _Provider(), "console")
+        self.assertIn("ESTIMATED", text)
+        self.assertNotIn("MEASURED", text)
+
+    def test_oak_without_depth_is_reported_unavailable(self):
+        from app.cli import _banner
+        class _Camera:
+            depth_status = "DEPTH_DISABLED"
+            @staticmethod
+            def is_depth_available():
+                return False
+        class _Provider:
+            name = "oak_stereo"
+            _camera = _Camera()
+        text = _banner(self._plan("oak"), self._Source(), self._Detector(),
+                       _Provider(), "console")
+        self.assertIn("DEPTH UNAVAILABLE", text)
+        self.assertNotIn("MEASURED", text)
+
+    def test_oak_with_flowing_depth_is_measured(self):
+        from app.cli import _banner
+        class _Camera:
+            depth_status = "DEPTH_OK"
+            @staticmethod
+            def is_depth_available():
+                return True
+        class _Provider:
+            name = "oak_stereo"
+            _camera = _Camera()
+        text = _banner(self._plan("oak"), self._Source(), self._Detector(),
+                       _Provider(), "console")
+        self.assertIn("MEASURED", text)
 
 
 if __name__ == "__main__":

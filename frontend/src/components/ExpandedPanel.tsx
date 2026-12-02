@@ -44,10 +44,23 @@ export const ExpandedPanel: React.FC<Props> = ({
 }) => {
   const obstacles: Obstacle[] = frame?.obstacles ?? [];
   const nearestByRegion = (r: Region): number | null => {
-    const ds = obstacles.filter((o) => o.region === r).map((o) => o.distance_m);
+    const ds = obstacles
+      .filter((o) => o.region === r)
+      .map((o) => o.distance_m)
+      .filter((distance): distance is number =>
+        typeof distance === 'number' && Number.isFinite(distance));
     return ds.length ? Math.min(...ds) : null;
   };
-  const sorted = [...obstacles].sort((a, b) => a.distance_m - b.distance_m).slice(0, 4);
+  const sorted = [...obstacles]
+    .sort((a, b) =>
+      (a.distance_m ?? Number.POSITIVE_INFINITY) -
+      (b.distance_m ?? Number.POSITIVE_INFINITY))
+    .slice(0, 4);
+  const coverageLabel = frame?.provenance === 'SIMULATED'
+    ? 'synthetic depth coverage'
+    : frame?.provenance === 'STALE'
+      ? 'last-frame coverage (stale)'
+      : 'depth coverage';
 
   return (
     <div className="expanded-content-wrapper sina-panel">
@@ -63,18 +76,51 @@ export const ExpandedPanel: React.FC<Props> = ({
           <p className="sina-reason">{frame ? frame.reason : statusMessage}</p>
           {frame && (
             <div style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' }}>
-              <span className="sina-cov">depth coverage {Math.round(frame.coverage * 100)}%</span>
+              {frame.provenance === 'UNAVAILABLE' ? (
+                <span className="sina-cov">depth unavailable</span>
+              ) : (
+                <span className="sina-cov">{coverageLabel} {Math.round(frame.coverage * 100)}%</span>
+              )}
               {frame.fps !== undefined && frame.fps > 0 && (
                 <span className="sina-cov" style={{ opacity: 0.85 }}>{frame.fps} fps</span>
               )}
               {frame.detector_model && (
                 <span className="sina-cov" style={{ opacity: 0.85 }}>det: {frame.detector_model}</span>
               )}
+              {frame.detector_provenance && (
+                <span className="sina-cov" style={{ opacity: 0.85 }}>
+                  detection: {frame.detector_provenance} / {frame.detection_status ?? 'unknown'}
+                </span>
+              )}
               {frame.depth_provenance && (
                 <span className="sina-cov" style={{ opacity: 0.85 }}>depth: {frame.depth_provenance}</span>
               )}
+              {frame.camera_status && (
+                <span className="sina-cov" style={{ opacity: 0.85 }}>camera: {frame.camera_status}</span>
+              )}
+              {frame.engine_status && (
+                <span className="sina-cov" style={{ opacity: 0.85 }}>engine: {frame.engine_status}</span>
+              )}
+              {frame.model_status && (
+                <span className="sina-cov" style={{ opacity: 0.85 }}>model: {frame.model_status}</span>
+              )}
               {frame.camera_source && (
                 <span className="sina-cov" style={{ opacity: 0.85 }}>{frame.camera_source}</span>
+              )}
+              {frame.inference_ms !== undefined && (
+                <span className="sina-cov" style={{ opacity: 0.85 }}>
+                  inference: {frame.inference_ms.toFixed(1)} ms
+                </span>
+              )}
+              {frame.processing_ms !== undefined && (
+                <span className="sina-cov" style={{ opacity: 0.85 }}>
+                  processing: {frame.processing_ms.toFixed(1)} ms
+                </span>
+              )}
+              {frame.dropped_frames !== undefined && frame.dropped_frames > 0 && (
+                <span className="sina-cov" style={{ opacity: 0.85 }}>
+                  dropped frames: {frame.dropped_frames}
+                </span>
               )}
             </div>
           )}
@@ -104,9 +150,14 @@ export const ExpandedPanel: React.FC<Props> = ({
               <span className="sina-obs-id">#{o.id}</span>
               <span className="sina-obs-label">{o.label}</span>
               <span className="sina-obs-region">{o.region}</span>
+              {o.confidence !== undefined && (
+                <span className="sina-obs-region">{Math.round(o.confidence * 100)}%</span>
+              )}
               <span className="sina-obs-dist">
-                {o.distance_m.toFixed(2)} m
-                {o.distance_provenance && o.distance_provenance !== 'MEASURED'
+                {o.distance_m === undefined
+                  ? `distance unavailable (${o.distance_provenance ?? 'UNAVAILABLE'})`
+                  : `${o.distance_m.toFixed(2)} m`}
+                {o.distance_m !== undefined && o.distance_provenance && o.distance_provenance !== 'MEASURED'
                   ? ` (${o.distance_provenance === 'ESTIMATED' ? 'EST' : o.distance_provenance === 'SIMULATED' ? 'SIM' : o.distance_provenance})`
                   : ''}
               </span>

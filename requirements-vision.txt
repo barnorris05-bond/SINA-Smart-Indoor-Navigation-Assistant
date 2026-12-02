@@ -1,0 +1,4 @@
+# Optional model-backed detection for recorded video, images, or RGB cameras.
+# Verify model provenance and licensing before installing/using local weights.
+-r requirements.txt
+ultralytics>=8.3

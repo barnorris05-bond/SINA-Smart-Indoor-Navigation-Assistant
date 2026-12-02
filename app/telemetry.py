@@ -17,6 +17,7 @@ frame, which keeps the loop single-threaded with respect to pipeline state.
 from __future__ import annotations
 
 import threading
+import time
 from typing import Any, Dict, List, Optional
 
 from app.pipeline import FrameResult
@@ -55,7 +56,8 @@ def depth_coverage(provider) -> float:
         from depth.validity import validate_depth_frame
 
         return float(validate_depth_frame(depth)["valid_ratio"])
-    except Exception:
+    except Exception as exc:
+        logger.warning(f"Telemetry | depth coverage unavailable: {exc}")
         return 0.0
 
 
@@ -106,6 +108,7 @@ class TelemetryPublisher:
         self._pending: Dict[str, Any] = {}
         self.last_frame: Optional[Dict[str, Any]] = None
         self.frames_published = 0
+        self._first_publish_at: Optional[float] = None
         _initial_scenario = EXTERNAL_SOURCE_LABEL if self._source_label is not None else scenario
         self._bridge = TelemetryBridge(
             host=host,
@@ -189,32 +192,45 @@ class TelemetryPublisher:
         # Determine camera provenance & details
         is_live = getattr(self._source, "is_live", False)
         camera_provenance = "REAL" if is_live else "SIMULATED"
+        camera_status = "CONNECTED" if is_live else "SIMULATED"
         camera_source = getattr(self._source, "name", self.scenario)
         fps = getattr(self._source, "fps", None)
 
-        # Determine detector provenance and model name
+        # Detector identity and per-frame output provenance are independent:
+        # motion is heuristic, while an empty model result is still model-backed.
         det_model = detector_label(self._detector)
-        if det_model == "none" or det_model == "unknown":
+        detector_provenance = result.detection_provenance
+        if detector_provenance not in ("MODEL", "HEURISTIC", "SIMULATED", "UNAVAILABLE"):
             detector_provenance = "UNAVAILABLE"
-        elif det_model == "truth":
-            detector_provenance = "SIMULATED"
-        else:
-            detector_provenance = "REAL"
         detector_model = det_model
+        detection_status = result.detection_status
 
-        # Determine depth provenance
+        coverage = float(depth_coverage(self._provider))
         if self.depth_provider == "oak":
-            depth_prov = "MEASURED" if getattr(self._provider, "is_depth_available", lambda: True)() else "UNAVAILABLE"
+            depth_prov = (
+                "MEASURED"
+                if self._provider is not None
+                and getattr(self._provider, "is_depth_available", lambda: False)()
+                and coverage > 0
+                else "UNAVAILABLE"
+            )
         elif self.depth_provider == "monocular":
-            depth_prov = "ESTIMATED"
+            health = self._provider.health() if self._provider is not None else {}
+            depth_prov = (
+                "ESTIMATED"
+                if health.get("status") == "ESTIMATED" and coverage > 0
+                else "UNAVAILABLE"
+            )
         elif self.depth_provider == "mock":
             depth_prov = "SIMULATED"
         else:
             depth_prov = "UNAVAILABLE"
 
         # Determine tracking provenance
-        if detector_provenance == "REAL" and len(result.detections) > 0:
-            tracking_provenance = "REAL"
+        if detector_provenance == "MODEL" and result.detections:
+            tracking_provenance = "MODEL"
+        elif detector_provenance == "HEURISTIC" and result.detections:
+            tracking_provenance = "HEURISTIC"
         elif detector_provenance == "SIMULATED":
             tracking_provenance = "SIMULATED"
         else:
@@ -225,7 +241,12 @@ class TelemetryPublisher:
         if risk_provs:
             risk_provenance = risk_provs[0]
         else:
-            risk_provenance = "REAL" if is_live and detector_provenance == "REAL" else "SIMULATED"
+            risk_provenance = (
+                "MODEL" if detector_provenance == "MODEL"
+                else "HEURISTIC" if detector_provenance == "HEURISTIC"
+                else "SIMULATED" if detector_provenance == "SIMULATED"
+                else "UNAVAILABLE"
+            )
 
         # The HUD badge describes the distance data behind the decision, so it
         # follows the depth provider exactly. A live camera with mock depth is
@@ -241,7 +262,7 @@ class TelemetryPublisher:
             provenance=root_provenance,
             decision=result.decision.action.name,
             reason=result.decision.reason or "",
-            coverage=float(depth_coverage(self._provider)),
+            coverage=coverage,
             audio_muted=self.audio_muted,
             obstacles=self._obstacles(result),
             alert=self._alert(result),
@@ -254,6 +275,22 @@ class TelemetryPublisher:
             fps=fps,
             camera_source=camera_source,
             detector_model=detector_model,
+            camera_status=camera_status,
+            detection_status=detection_status,
+            model_status=(
+                result.model_status
+                if result.model_status is not None
+                else "UNAVAILABLE"
+            ),
+            inference_ms=result.inference_ms,
+            processing_ms=result.processing_ms,
+            capture_to_processing_ms=(
+                max(0.0, (time.monotonic() - result.captured_at) * 1000.0)
+                if result.captured_at is not None else None
+            ),
+            processing_fps=self._processing_fps(),
+            dropped_frames=getattr(self._source, "dropped_frames", None),
+            queue_length=getattr(self._source, "queue_length", None),
         )
         self.last_frame = frame
         self.frames_published += 1
@@ -264,20 +301,24 @@ class TelemetryPublisher:
     def _obstacles(result: FrameResult) -> List[Dict[str, Any]]:
         obstacles: List[Dict[str, Any]] = []
         for det in result.detections:
-            # Objects with no distance have nothing to say on a distance HUD.
-            if det.distance is None:
-                continue
             region = det.region if det.region in REGIONS else "CENTER"
             obstacle: Dict[str, Any] = {
                 "id": det.track_id if det.track_id is not None else 0,
                 "label": det.label,
                 "region": region,
-                "distance_m": float(det.distance),
                 "closing_mps": float(det.closing_rate_mps or 0.0),
-                # Always carried: a HUD showing "1.2 m" must be able to say
-                # whether that number was measured, estimated or simulated.
-                "distance_provenance": str(det.distance_provenance),
+                "confidence": float(det.confidence),
+                "detection_provenance": str(det.detection_provenance),
             }
+            if det.distance is not None:
+                obstacle["distance_m"] = float(det.distance)
+            obstacle["distance_provenance"] = str(det.distance_provenance)
+            if det.frame_index is not None:
+                obstacle["frame_index"] = int(det.frame_index)
+            if det.class_id is not None:
+                obstacle["class_id"] = int(det.class_id)
+            if det.frame_timestamp is not None:
+                obstacle["frame_timestamp"] = float(det.frame_timestamp)
             # Optional detail the HUD can show; omitted when truly absent so a
             # missing value is never rendered as a real one.
             if det.track_id is not None:
@@ -294,6 +335,14 @@ class TelemetryPublisher:
                 obstacle["risk_level"] = str(getattr(risk_level, "value", risk_level))
             obstacles.append(obstacle)
         return obstacles
+
+    def _processing_fps(self) -> Optional[float]:
+        now = time.monotonic()
+        if self._first_publish_at is None:
+            self._first_publish_at = now
+            return None
+        elapsed = now - self._first_publish_at
+        return (self.frames_published + 1) / elapsed if elapsed > 0 else None
 
     @staticmethod
     def _alert(result: FrameResult) -> Optional[str]:

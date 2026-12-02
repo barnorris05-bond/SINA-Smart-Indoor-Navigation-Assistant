@@ -289,7 +289,7 @@ class TestDataIntegrity(unittest.TestCase):
         )
         for det in (d1, d2):
             self.assertEqual(det.distance_provenance, "STALE")
-            self.assertEqual(det.distance, 0.5)   # value untouched, honestly labeled
+            self.assertEqual(det.distance, 0.5)  # tracker preserves input fields unchanged
 
     def test_core_fields_preserved(self):
         det = make_det("person", (100, 100, 200, 300), confidence=0.77,

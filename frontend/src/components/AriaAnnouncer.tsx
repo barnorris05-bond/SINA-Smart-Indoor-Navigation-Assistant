@@ -18,9 +18,12 @@ export const AriaAnnouncer: React.FC<AriaAnnouncerProps> = ({
   provenance,
   alertText,
 }) => {
-  const statusMessage = decision
-    ? `Navigation: ${DECISION_LABEL[decision]}. ${provenance ? `Depth ${provenance}.` : ''}`
-    : 'Waiting for navigation frames.';
+  const isDemo = provenance === 'SIMULATED' || provenance === 'UNAVAILABLE';
+  const statusMessage = provenance === 'UNAVAILABLE'
+    ? 'Depth unavailable. No navigation decision.'
+    : decision
+      ? `${isDemo ? 'Demo decision' : 'Navigation'}: ${DECISION_LABEL[decision]}. ${provenance ? `Depth ${provenance}.` : ''}`
+      : 'Waiting for navigation frames.';
 
   return (
     <div
@@ -39,11 +42,11 @@ export const AriaAnnouncer: React.FC<AriaAnnouncerProps> = ({
       }}
     >
       <div aria-live="assertive" aria-atomic="true">
-        {decision === 'STOP' ? `EMERGENCY STOP. ${statusMessage}` : statusMessage}
+        {decision === 'STOP' && !isDemo ? `EMERGENCY STOP. ${statusMessage}` : statusMessage}
       </div>
       {alertText && (
         <div aria-live="polite" aria-atomic="true">
-          {alertText}
+          {isDemo ? `Demo alert: ${alertText}` : alertText}
         </div>
       )}
     </div>

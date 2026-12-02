@@ -12,6 +12,7 @@ import unittest
 
 from app.pipeline import FrameClock, SinaPipeline
 from app.runner import ChangeReporter, RunStats, run_loop
+from vision.object_detector import BoundingBox, DetectedObject, ObjectDetector
 from audio.audio_manager import build_audio_manager
 from navigation.navigation_types import NavigationAction
 from simulation.scenarios import get_scenario
@@ -163,6 +164,90 @@ class TestRunLoop(unittest.TestCase):
         src.open()
         stats = run_loop(src, pipe)
         self.assertEqual(stats.frames, 45)
+
+    def test_pipeline_marks_low_confidence_only_observations_and_degrades_guidance(self):
+        class LowConfidenceDetector(ObjectDetector):
+            provenance = "MODEL"
+            source_id = "fixture-model"
+
+            def load_model(self):
+                pass
+
+            def detect(self, frame):
+                return [DetectedObject(
+                    "person", 0.4, BoundingBox(100, 100, 200, 300),
+                )]
+
+        clock = FrameClock()
+        src = SyntheticSource(get_scenario("corridor_clear"))
+        src.open()
+        frame = src.read()
+        pipe = SinaPipeline(
+            LowConfidenceDetector(),
+            SyntheticDepthProvider(clock=clock),
+            build_audio_manager("off", clock=clock),
+            clock=clock,
+        )
+        result = pipe.process(frame)
+
+        self.assertEqual(result.detection_provenance, "MODEL")
+        self.assertEqual(result.detection_status, "FILTERED")
+        self.assertEqual(result.model_status, "AVAILABLE")
+        self.assertEqual(result.detections, [])
+        self.assertEqual(result.decision.action, NavigationAction.SLOW_DOWN)
+        self.assertIn("low-confidence", result.decision.reason)
+        self.assertIsNotNone(result.inference_ms)
+        self.assertIsNotNone(result.processing_ms)
+        pipe.stop()
+        src.close()
+
+    def test_pipeline_does_not_report_continue_when_detector_is_unavailable(self):
+        clock = FrameClock()
+        src = SyntheticSource(get_scenario("corridor_clear"))
+        src.open()
+        frame = src.read()
+        pipe = SinaPipeline(
+            NullDetector(),
+            SyntheticDepthProvider(clock=clock),
+            build_audio_manager("off", clock=clock),
+            clock=clock,
+        )
+        result = pipe.process(frame)
+
+        self.assertEqual(result.detection_status, "UNAVAILABLE")
+        self.assertEqual(result.decision.action, NavigationAction.SLOW_DOWN)
+        self.assertIn("no navigation assessment", result.decision.reason)
+        pipe.stop()
+        src.close()
+
+    def test_empty_model_output_does_not_claim_a_clear_path(self):
+        class EmptyModel(ObjectDetector):
+            provenance = "MODEL"
+            source_id = "fixture-model"
+
+            def load_model(self):
+                pass
+
+            def detect(self, frame):
+                return []
+
+        clock = FrameClock()
+        src = SyntheticSource(get_scenario("corridor_clear"))
+        src.open()
+        pipeline = SinaPipeline(
+            EmptyModel(),
+            SyntheticDepthProvider(clock=clock),
+            build_audio_manager("off", clock=clock),
+            clock=clock,
+        )
+        result = pipeline.process(src.read())
+
+        self.assertEqual(result.detection_status, "EMPTY")
+        self.assertEqual(result.model_status, "AVAILABLE")
+        self.assertEqual(result.decision.action, NavigationAction.SLOW_DOWN)
+        self.assertIn("path clearance is not established", result.decision.reason)
+        pipeline.stop()
+        src.close()
 
 
 if __name__ == "__main__":

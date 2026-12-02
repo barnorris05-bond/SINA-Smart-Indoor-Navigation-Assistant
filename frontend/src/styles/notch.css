@@ -1221,6 +1221,19 @@ body.is-electron [role="button"] {
   animation: fadeIn 400ms var(--ease-out);
 }
 
+.sina-web-layout .sina-obstacle-row {
+  grid-template-columns: 28px minmax(0, 1fr) 50px 72px 58px;
+}
+
+.sina-web-layout .sina-obstacle-row > * {
+  min-width: 0;
+}
+
+.sina-web-layout .sina-obs-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 .sina-showcase-card {
   padding: 16px 18px;
   border-radius: 20px;
@@ -1269,6 +1282,57 @@ body.is-electron [role="button"] {
 .sina-feature-pill strong {
   font-size: 11px;
   color: var(--text-primary);
+}
+
+@media (max-width: 440px) {
+  .sina-web-layout {
+    padding: 12px 10px 32px;
+    gap: 14px;
+  }
+
+  .sina-web-navbar {
+    max-width: 100%;
+    padding: 9px 10px;
+  }
+
+  .sina-web-actions {
+    justify-content: center;
+    flex-wrap: wrap;
+  }
+
+  .sina-web-toggle-btn {
+    min-height: 34px;
+  }
+
+  .sina-showcase-card {
+    padding: 14px;
+  }
+
+  .sina-web-layout .sina-obstacle-row {
+    grid-template-columns: 24px minmax(0, 1fr) 42px 62px 52px;
+    gap: 4px;
+    padding: 5px 6px;
+    font-size: 10px;
+  }
+
+  .sina-web-layout .sina-obs-region {
+    font-size: 8px;
+  }
+}
+
+@media (max-width: 360px) {
+  .sina-web-showcase .sina-showcase-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .sina-web-brand {
+    gap: 6px;
+    font-size: 12px;
+  }
+
+  .sina-web-badge {
+    font-size: 9px;
+  }
 }
 
 .sina-feature-pill span {

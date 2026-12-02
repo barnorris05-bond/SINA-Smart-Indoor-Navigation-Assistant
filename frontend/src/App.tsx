@@ -13,6 +13,7 @@ import { LiquidWakeOverlay } from './components/LiquidWakeOverlay';
 import { AriaAnnouncer } from './components/AriaAnnouncer';
 import type { EngineStatus, NotchDiagnostics } from './types/notch';
 import { SCENARIOS } from './types/notch';
+import { SIMULATOR_PROFILES } from './services/simulator';
 import {
   Compass,
   Monitor,
@@ -32,7 +33,10 @@ import './styles/sina.css';
 export const App: React.FC = () => {
   const isElectron = typeof window !== 'undefined' && !!window.electronAPI;
 
-  const { mode, frame, provenance, alerts, controls, setControl, frameAgeMs, isExternalSource } = useBackendTelemetry();
+  const {
+    mode, frame, provenance, alerts, controls, setControl, frameAgeMs,
+    isExternalSource, simulatorProfile, setSimulatorProfile,
+  } = useBackendTelemetry();
   const decision = frame?.decision ?? null;
   const primaryObstacle = frame?.obstacles?.[0];
   const primaryRegion = primaryObstacle?.region ?? 'CENTER';
@@ -222,6 +226,20 @@ export const App: React.FC = () => {
     frameAgeMs,
   };
 
+  const webBadgeLabel =
+    mode === 'live' ? 'Live Bridge' :
+      mode === 'stale' ? 'Bridge Stale' :
+        mode === 'connecting' ? 'Connecting' : 'Browser Simulator';
+  const webSourceLabel =
+    mode === 'live' ? 'Local Bridge' :
+      mode === 'stale' ? 'Local Bridge (stale)' :
+        mode === 'connecting' ? 'Connecting to Local Bridge' : 'In-Browser Simulator';
+  const webProviderLabel = mode === 'demo'
+    ? controls.depth_provider === 'oak'
+      ? 'OAK-D (unavailable)'
+      : `${controls.depth_provider.toUpperCase()} (simulated)`
+    : controls.depth_provider.toUpperCase();
+
   const handleCapsulePointerEnter = () => {
     // Locked idle HUD stays click-through: do not un-ignore on hover, or the
     // window would start swallowing desktop clicks after a stray mouse move.
@@ -302,9 +320,7 @@ export const App: React.FC = () => {
           <div className="sina-web-brand">
             <span className="sina-web-brand-glow" />
             <span>SINA HUD</span>
-            <span className="sina-web-badge">
-              {mode === 'live' ? 'Live Bridge' : 'Spatial Simulator'}
-            </span>
+            <span className={`sina-web-badge mode-${mode}`}>{webBadgeLabel}</span>
           </div>
 
           <div className="sina-web-actions">
@@ -344,28 +360,28 @@ export const App: React.FC = () => {
           <div className="sina-showcase-card">
             <div className="sina-showcase-title">
               <Layers className="w-3.5 h-3.5 text-accent-blue" />
-              <span>Ambient Spatial Perception</span>
+              <span>SINA browser simulator</span>
             </div>
             <p className="sina-showcase-text">
-              SINA (Smart Indoor Navigation Assistant) fuses real-time depth estimation, looming optical flow, and 3D binaural audio cues into an ambient, liquid-glass heads-up display.
+              This page generates synthetic scenarios and readings so you can explore the interface. It is not connected to a camera or live perception model, and its decisions are not navigation or safety guidance.
             </p>
 
             <div className="sina-showcase-grid">
               <div className="sina-feature-pill">
-                <strong><Waves className="inline w-3 h-3 mr-1" />Spatial Earcons</strong>
-                <span>Directional 3D binaural alerts with Web Audio panner.</span>
+                <strong><Waves className="inline w-3 h-3 mr-1" />Spatial audio</strong>
+                <span>Browser-generated directional cues for demo events.</span>
               </div>
               <div className="sina-feature-pill">
-                <strong><Eye className="inline w-3 h-3 mr-1" />Fused Perception</strong>
-                <span>Monocular depth & optical flow collision estimation.</span>
+                <strong><Eye className="inline w-3 h-3 mr-1" />Synthetic scenarios</strong>
+                <span>Obstacle and depth values are generated, not measured.</span>
               </div>
               <div className="sina-feature-pill">
-                <strong><AlertOctagon className="inline w-3 h-3 mr-1" />Fast-Path STOP</strong>
-                <span>Sub-15ms critical hazard brake override.</span>
+                <strong><AlertOctagon className="inline w-3 h-3 mr-1" />Illustrative decisions</strong>
+                <span>Demo responses are not safety or emergency guidance.</span>
               </div>
               <div className="sina-feature-pill">
-                <strong><Monitor className="inline w-3 h-3 mr-1" />Desktop Overlay</strong>
-                <span>Natively floats over Windows apps, IDEs & browsers.</span>
+                <strong><Monitor className="inline w-3 h-3 mr-1" />Windows desktop app</strong>
+                <span>The native overlay is a separate application.</span>
               </div>
             </div>
           </div>
@@ -386,17 +402,68 @@ export const App: React.FC = () => {
                 </button>
               ))}
             </div>
+            <label className="sina-profile-control">
+              <span>Deterministic perception profile</span>
+              <select
+                className="sina-profile-select"
+                aria-label="Deterministic perception profile"
+                value={simulatorProfile}
+                disabled={mode !== 'demo'}
+                onChange={(event) => {
+                  const selected = SIMULATOR_PROFILES.find(
+                    (profile) => profile.id === event.target.value,
+                  );
+                  if (selected) setSimulatorProfile(selected.id);
+                }}
+              >
+                {SIMULATOR_PROFILES.map((profile) => (
+                  <option key={profile.id} value={profile.id}>{profile.label}</option>
+                ))}
+              </select>
+            </label>
             <div style={{ marginTop: '12px', display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
               <span className="sina-cov">
-                Source: <strong>{mode === 'live' ? 'Local Bridge (Port 8765)' : 'In-Browser Simulator'}</strong>
+                Source: <strong>{webSourceLabel}</strong>
               </span>
               <span className="sina-cov">
-                Depth Provider: <strong>{controls.depth_provider.toUpperCase()}</strong>
+                Depth Provider: <strong>{webProviderLabel}</strong>
               </span>
               <span className="sina-cov">
-                Status: <strong>{decision ?? 'IDLE'}</strong>
+                Status: <strong>{provenance === 'UNAVAILABLE' ? 'UNAVAILABLE' : decision ?? 'IDLE'}</strong>
               </span>
+              {frame?.engine_status && (
+                <span className="sina-cov">Engine: <strong>{frame.engine_status}</strong></span>
+              )}
+              {frame?.model_status && (
+                <span className="sina-cov">Model: <strong>{frame.model_status}</strong></span>
+              )}
             </div>
+            <p className="sina-simulator-note">
+              All profiles are simulated UI/test states. Monocular does not run a model here, and no camera or OAK-D hardware is connected.
+            </p>
+            {mode === 'demo' && controls.depth_provider === 'oak' && (
+              <p className="sina-browser-limit" role="status" aria-live="polite">
+                OAK-D depth is unavailable in this browser simulator. No camera or obstacle data is connected; this is an expected browser limitation, not a live sensor failure. Choose Mock or Monocular for synthetic sample data.
+              </p>
+            )}
+          </div>
+
+          <div className="sina-showcase-card sina-download-card" role="region" aria-label="Windows downloads">
+            <div className="sina-showcase-title">
+              <Monitor className="w-3.5 h-3.5 text-accent-blue" />
+              <span>Windows app download</span>
+            </div>
+            <p className="sina-showcase-text">
+              SINA for Windows v0.4.3 is prepared locally but has not been published. No download is available until an official release includes verified binaries. The current public v0.4.0 release has no attached assets.
+            </p>
+            <a
+              className="sina-release-link"
+              href="https://github.com/barnorris05-bond/SINA-Smart-Indoor-Navigation-Assistant/releases/tag/v0.4.0"
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              <span>View verified GitHub release (no installer attached)</span>
+            </a>
           </div>
 
           <div className="sina-showcase-card">

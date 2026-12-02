@@ -1,0 +1,90 @@
+name: CI
+
+# Two triggers, two different things validated:
+#   push         -> the branch tip exactly as pushed
+#   pull_request -> GitHub's synthetic merge commit against `main`
+# Both are kept on purpose; `concurrency` below cancels superseded runs so a
+# quick series of pushes cannot pile up duplicate work.
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  python:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        # pyproject declares requires-python >=3.10; these are the supported
+        # bounds, and both must be green before a release is considered.
+        python-version: ["3.10", "3.13"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+          cache: pip
+          cache-dependency-path: |
+            requirements.txt
+            requirements-dev.txt
+      - name: Install offline test dependencies
+        run: python -m pip install --disable-pip-version-check -r requirements-dev.txt
+      - name: Show interpreter and packages
+        run: |
+          python -V
+          python -m pip list
+      - name: Run pytest
+        # The suite is hardware-free by default (pytest.ini: -m "not hardware").
+        # No model weights, camera, depthai, torch or network access is needed.
+        run: python -m pytest -q --junitxml=pytest-${{ matrix.python-version }}.xml
+      - name: Run unittest discovery
+        run: python -m unittest discover -s tests -t .
+      - name: Compile Python sources
+        run: python -m compileall -q app audio camera config depth evaluation gui navigation simulation utils vision main.py run_sina_notch.py
+      - name: Upload pytest report on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: pytest-report-${{ matrix.python-version }}
+          path: pytest-${{ matrix.python-version }}.xml
+          if-no-files-found: ignore
+
+  frontend:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22.12.0"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Install locked dependencies
+        working-directory: frontend
+        run: npm ci
+      - name: Audit dependencies
+        working-directory: frontend
+        run: npm audit --audit-level=moderate
+      - name: Audit production dependencies
+        working-directory: frontend
+        run: npm audit --omit=dev --audit-level=moderate
+      - name: Build renderer and Electron main process
+        working-directory: frontend
+        run: npm run build
+      - name: Run frontend and Electron tests
+        working-directory: frontend
+        run: |
+          npm run test:geometry
+          npm run test:security
+          npm run test:simulator
+          npm run test:telemetry-state
+          npm run test:backend-api
+          npm run test:packaging-policy

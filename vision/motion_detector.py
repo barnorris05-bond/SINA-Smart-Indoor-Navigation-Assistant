@@ -19,6 +19,9 @@ from vision.object_detector import BoundingBox, DetectedObject, ObjectDetector
 class MotionObstacleDetector(ObjectDetector):
     """Detects moving obstacles in a camera stream using background subtraction and contour analysis."""
 
+    provenance = "HEURISTIC"
+    source_id = "motion"
+
     def __init__(
         self,
         history: int = 200,

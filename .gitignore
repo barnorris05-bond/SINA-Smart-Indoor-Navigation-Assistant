@@ -24,6 +24,7 @@ Thumbs.db
 
 # Pytest
 .pytest_cache/
+pytest-*.xml
 
 # Coverage
 .coverage
@@ -48,8 +49,15 @@ frontend/*.log
 # Generated test artifacts
 test_camera.jpg
 
-# Optional ONNX detector weights (downloaded, ~13 MB; see models/README.md)
-models/*.onnx
+# Optional model weights (see models/README.md)
+*.onnx
+*.pt
+*.pth
+*.safetensors
+*.engine
 
 # Bundled Python runtime (built by scripts/prepare-runtime.ps1, ~70 MB)
 .runtime/
+
+# Locally supplied model weights
+/yolo11n.pt
