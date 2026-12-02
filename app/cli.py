@@ -21,6 +21,7 @@ import argparse
 import sys
 import time
 from dataclasses import dataclass
+from pathlib import Path
 from typing import List, Optional
 
 from app.display import (Display, ImageExportDisplay, NullDisplay)
@@ -35,7 +36,7 @@ from simulation.scenarios import (DEFAULT_SCENARIO, Scenario, ScenarioError,
 from simulation.source import SyntheticSource
 from simulation.stubs import NullDetector, TruthDetector
 from vision.object_detector import ObjectDetector
-from vision.yolo_detector import DEFAULT_WEIGHTS, YOLODetector
+from vision.yolo_detector import YOLODetector, resolve_weights
 
 
 class CliError(Exception):
@@ -95,9 +96,9 @@ def build_parser() -> argparse.ArgumentParser:
                    default="auto",
                    help="auto = truth for synthetic, onnx/yolo/motion for live; "
                         "explicit: onnx, yolo, motion, truth, none")
-    d.add_argument("--weights", metavar="PATH", default=DEFAULT_WEIGHTS,
-                   help="YOLO weights; relative paths resolve against the project "
-                        "root (default: %(default)s)")
+    d.add_argument("--weights", metavar="PATH", default=None,
+                   help="explicit local model weights; relative paths resolve "
+                        "against the project root (no model is selected by default)")
     d.add_argument("--mock-mode", choices=("auto",) + MOCK_MODES, default="auto",
                    help="mock depth strategy; auto = depthmap for synthetic input, "
                         "config/mock_depth.py default otherwise")
@@ -182,17 +183,32 @@ def plan_run(args: argparse.Namespace) -> RunPlan:
     if detector == "auto":
         if kind == "synthetic":
             detector = "truth"
-        else:
-            from vision.onnx_detector import resolve_onnx_model
-            onnx_path = resolve_onnx_model(args.weights if args.weights.endswith(".onnx") else None)
-            if onnx_path:
+        elif args.weights:
+            if args.weights.casefold().endswith(".onnx"):
+                from vision.onnx_detector import resolve_onnx_model
+                if not resolve_onnx_model(args.weights):
+                    raise CliError(
+                        f"--weights model not found: {args.weights}"
+                    )
                 detector = "onnx"
             else:
+                resolved_weights = resolve_weights(args.weights)
+                if not Path(resolved_weights).is_file():
+                    raise CliError(
+                        f"--weights model not found locally: {args.weights}"
+                    )
                 try:
                     import ultralytics  # noqa: F401
-                    detector = "yolo"
-                except ImportError:
-                    detector = "motion"
+                except ImportError as error:
+                    raise CliError(
+                        "--weights selects a YOLO model, but Ultralytics is not "
+                        "installed (pip install ultralytics)"
+                    ) from error
+                detector = "yolo"
+        else:
+            # Do not implicitly run a repository-local checkpoint whose
+            # provenance/license has not been verified by the operator.
+            detector = "motion"
     if detector == "truth" and kind != "synthetic":
         raise CliError("--detector truth only works with synthetic input "
                        "(--scenario/--replay); use --detector auto, onnx or yolo")
@@ -201,9 +217,22 @@ def plan_run(args: argparse.Namespace) -> RunPlan:
         # engine and crashing on the first frame (the supervisor would report
         # a healthy bridge for a detector that can never run).
         from vision.onnx_detector import resolve_onnx_model
-        if not resolve_onnx_model(args.weights if args.weights.endswith(".onnx") else None):
+        onnx_path = resolve_onnx_model(
+            args.weights if args.weights and args.weights.casefold().endswith(".onnx")
+            else None
+        )
+        if not onnx_path:
             raise CliError("--detector onnx needs an ONNX model file; put one in models/ "
                            "(e.g. models/yolov8n.onnx) or pass --weights path/to/model.onnx")
+
+    if detector == "yolo":
+        if not args.weights:
+            raise CliError(
+                "--detector yolo requires an explicit local --weights path; "
+                "verify the model's authorization before use"
+            )
+        if not Path(resolve_weights(args.weights)).is_file():
+            raise CliError(f"YOLO model file not found locally: {args.weights}")
 
     mock_mode = None if args.mock_mode == "auto" else args.mock_mode
     if args.provider == "oak" and mock_mode is not None:
@@ -243,7 +272,7 @@ def make_source(plan: RunPlan, loop: bool) -> FrameSource:
     return OakFrameSource(enable_stereo=(plan.provider == "oak"))
 
 
-def make_detector(plan: RunPlan, weights: str) -> ObjectDetector:
+def make_detector(plan: RunPlan, weights: Optional[str]) -> ObjectDetector:
     if plan.detector == "truth":
         return TruthDetector()
     if plan.detector == "none":
@@ -253,15 +282,30 @@ def make_detector(plan: RunPlan, weights: str) -> ObjectDetector:
         return MotionObstacleDetector()
     if plan.detector == "onnx":
         from vision.onnx_detector import ONNXDetector
-        model_path = weights if weights.endswith(".onnx") else None
+        model_path = weights if weights and weights.casefold().endswith(".onnx") else None
         return ONNXDetector(model_path=model_path)
+    if not weights:
+        raise CliError("--detector yolo requires an explicit local --weights path")
     return YOLODetector(weights)
+
+
+def _depth_note(plan: RunPlan, provider) -> str:
+    """Describe what the depth numbers actually are, never more than that."""
+    if plan.provider == "mock":
+        return " (SIMULATED distances - not real measurements)"
+    if plan.provider == "monocular":
+        return " (ESTIMATED distances - monocular model, not measured)"
+    camera = getattr(provider, "_camera", None)
+    available = getattr(camera, "is_depth_available", None)
+    if callable(available) and not available():
+        status = getattr(camera, "depth_status", "UNAVAILABLE")
+        return f" (stereo DEPTH UNAVAILABLE: {status} - no depth measurement)"
+    return " (MEASURED stereo)"
 
 
 def _banner(plan: RunPlan, source: FrameSource, detector: ObjectDetector,
             provider, audio_mode: str) -> str:
-    sim = " (SIMULATED distances - not real measurements)" \
-        if plan.provider == "mock" else " (MEASURED stereo)"
+    sim = _depth_note(plan, provider)
     return (f"SINA | source={source.name} | detector={type(detector).__name__} | "
             f"depth={provider.name}{sim} | audio={audio_mode} | "
             f"{'headless' if plan.headless else 'window (q/Esc quits)'}")

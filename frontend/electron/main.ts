@@ -1,6 +1,6 @@
-import { app, BrowserWindow, screen, ipcMain, globalShortcut, shell } from 'electron';
+import { app, BrowserWindow, screen, ipcMain, globalShortcut, shell, session } from 'electron';
 import path from 'path';
-import { fileURLToPath } from 'url';
+import { fileURLToPath, pathToFileURL } from 'url';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -9,6 +9,7 @@ import fs from 'fs';
 import { ConfigManager, sanitizeConfigPatch } from './configManager';
 import { EngineSupervisor } from './engineSupervisor';
 import { clampToDisplays, unionBounds, centerTopPosition, clampSize } from './windowGeometry';
+import { isAllowedExternalUrl, isTrustedIpcSender, isTrustedRendererUrl } from './securityPolicy';
 
 // Set application identity explicitly
 app.name = 'SINA Notch';
@@ -32,6 +33,7 @@ const configManager = new ConfigManager();
 const engineSupervisor = new EngineSupervisor();
 
 let mainWindow: BrowserWindow | null = null;
+let trustedRendererUrl: string | null = null;
 let isContextSelecting = false;
 let clickThroughActive = false;
 let persistTimer: NodeJS.Timeout | null = null;
@@ -124,7 +126,7 @@ function createMainWindow() {
       preload: path.join(__dirname, 'preload.cjs'),
       contextIsolation: true,
       nodeIntegration: false,
-      sandbox: false,
+      sandbox: true,
     },
   });
 
@@ -161,15 +163,50 @@ function createMainWindow() {
   const isDev = process.env.NODE_ENV === 'development' || !app.isPackaged;
 
   if (isDev && process.env.VITE_DEV_SERVER_URL) {
-    mainWindow.loadURL(process.env.VITE_DEV_SERVER_URL);
+    const developmentUrl = process.env.VITE_DEV_SERVER_URL;
+    if (!isTrustedRendererUrl(developmentUrl, developmentUrl)) {
+      console.error('[Security] refusing a non-loopback development renderer:', developmentUrl);
+      app.quit();
+      return;
+    }
+    trustedRendererUrl = developmentUrl;
+    void mainWindow.loadURL(trustedRendererUrl).catch((error) => {
+      console.error('[Renderer] failed to load development page:', error);
+      app.quit();
+    });
   } else {
-    // Look for built dist/index.html
     const indexPath = path.join(__dirname, '../dist/index.html');
-    mainWindow.loadFile(indexPath).catch(() => {
-      // Fallback if running directly from project root
-      mainWindow?.loadFile(path.join(process.cwd(), 'dist/index.html'));
+    trustedRendererUrl = pathToFileURL(indexPath).href;
+    void mainWindow.loadFile(indexPath).catch((error) => {
+      console.error('[Renderer] failed to load packaged page:', error);
+      app.quit();
     });
   }
+
+  const contents = mainWindow.webContents;
+  const denyUnexpectedNavigation = (url: string) => {
+    if (!trustedRendererUrl || !isTrustedRendererUrl(url, trustedRendererUrl)) {
+      console.warn('[Security] blocked renderer navigation:', url);
+      return true;
+    }
+    return false;
+  };
+  contents.on('will-navigate', (event, url) => {
+    if (denyUnexpectedNavigation(url)) event.preventDefault();
+  });
+  contents.on('will-redirect', (event, url) => {
+    if (denyUnexpectedNavigation(url)) event.preventDefault();
+  });
+  contents.setWindowOpenHandler(({ url }) => {
+    if (isAllowedExternalUrl(url)) {
+      void shell.openExternal(url).catch((error) => {
+        console.error('[Security] failed to open external release page:', error);
+      });
+    } else {
+      console.warn('[Security] blocked external window:', url);
+    }
+    return { action: 'deny' };
+  });
 
   // Diagnostics: a failed preload silently degrades the HUD into web mode
   // (no engine status, no bridge token), so surface it in the log.
@@ -187,11 +224,19 @@ function createMainWindow() {
 
   mainWindow.on('closed', () => {
     mainWindow = null;
+    trustedRendererUrl = null;
   });
 }
 
+function assertTrustedIpcSender(event: Electron.IpcMainInvokeEvent): void {
+  if (!isTrustedIpcSender(event, mainWindow, trustedRendererUrl)) {
+    throw new Error('Rejected IPC request from an untrusted renderer.');
+  }
+}
+
 // IPC Handlers
-ipcMain.handle('notch:resize', (_event, payload: unknown) => {
+ipcMain.handle('notch:resize', (event, payload: unknown) => {
+  assertTrustedIpcSender(event);
   if (!mainWindow || isContextSelecting) return;
   const { width, height, animated = true } = (payload ?? {}) as Record<string, unknown>;
   const size = clampSize(Number(width), Number(height), MIN_W, MIN_H, MAX_W, MAX_H);
@@ -202,7 +247,8 @@ ipcMain.handle('notch:resize', (_event, payload: unknown) => {
   mainWindow.setBounds(next, animated !== false);
 });
 
-ipcMain.handle('notch:recenter', () => {
+ipcMain.handle('notch:recenter', (event) => {
+  assertTrustedIpcSender(event);
   if (!mainWindow) return;
   // Recenter is an explicit user action: forget the custom position.
   configManager.setConfig({ savedWindowPos: null });
@@ -217,19 +263,22 @@ ipcMain.handle('notch:recenter', () => {
   mainWindow.setBounds(newPos, true);
 });
 
-ipcMain.handle('notch:minimize', () => {
+ipcMain.handle('notch:minimize', (event) => {
+  assertTrustedIpcSender(event);
   if (!mainWindow) return;
   mainWindow.minimize();
 });
 
-ipcMain.handle('notch:set-ignore-mouse-events', (_event, payload: unknown) => {
+ipcMain.handle('notch:set-ignore-mouse-events', (event, payload: unknown) => {
+  assertTrustedIpcSender(event);
   if (!mainWindow) return;
   const { ignore } = (payload ?? {}) as Record<string, unknown>;
   if (typeof ignore !== 'boolean') return;
   applyClickThrough(ignore);
 });
 
-ipcMain.handle('notch:enter-context-selection', () => {
+ipcMain.handle('notch:enter-context-selection', (event) => {
+  assertTrustedIpcSender(event);
   if (!mainWindow) return;
   boundsBeforeOverlay = mainWindow.getBounds();
   isContextSelecting = true;
@@ -237,7 +286,8 @@ ipcMain.handle('notch:enter-context-selection', () => {
   mainWindow.setBounds(unionBounds(displayWorkAreas()), false);
 });
 
-ipcMain.handle('notch:exit-context-selection', () => {
+ipcMain.handle('notch:exit-context-selection', (event) => {
+  assertTrustedIpcSender(event);
   if (!mainWindow) return;
   isContextSelecting = false;
   const restored = boundsBeforeOverlay ?? resolveRestoreBounds(NOTCH_WIDTH, NOTCH_HEIGHT);
@@ -246,7 +296,8 @@ ipcMain.handle('notch:exit-context-selection', () => {
   mainWindow.setBounds(restored, true);
 });
 
-ipcMain.handle('notch:enter-wake-overlay', () => {
+ipcMain.handle('notch:enter-wake-overlay', (event) => {
+  assertTrustedIpcSender(event);
   if (!mainWindow) return;
   boundsBeforeOverlay = mainWindow.getBounds();
   isContextSelecting = true;
@@ -256,7 +307,8 @@ ipcMain.handle('notch:enter-wake-overlay', () => {
   applyClickThrough(true);
 });
 
-ipcMain.handle('notch:exit-wake-overlay', () => {
+ipcMain.handle('notch:exit-wake-overlay', (event) => {
+  assertTrustedIpcSender(event);
   if (!mainWindow) return;
   isContextSelecting = false;
   // Restore the pill exactly as it was: using the fullscreen bounds here would
@@ -268,54 +320,59 @@ ipcMain.handle('notch:exit-wake-overlay', () => {
   applyClickThrough(configManager.getConfig().clickThroughOnIdle);
 });
 
-ipcMain.handle('notch:close', () => {
+ipcMain.handle('notch:close', (event) => {
+  assertTrustedIpcSender(event);
   app.quit();
 });
 
-ipcMain.handle('notch:get-display-bounds', () => {
+ipcMain.handle('notch:get-display-bounds', (event) => {
+  assertTrustedIpcSender(event);
   const primaryDisplay = screen.getPrimaryDisplay();
   return primaryDisplay.bounds;
 });
 
-ipcMain.handle('notch:open-url', async (_event, url: string) => {
-  // Validate URL to prevent security issues
+ipcMain.handle('notch:open-url', async (event, rawUrl: unknown) => {
+  assertTrustedIpcSender(event);
+  if (typeof rawUrl !== 'string' || !isAllowedExternalUrl(rawUrl)) {
+    return { success: false, error: 'Only official SINA release pages are allowed.' };
+  }
   try {
-    const parsedUrl = new URL(url);
-    // Only allow http and https protocols
-    if (parsedUrl.protocol === 'http:' || parsedUrl.protocol === 'https:') {
-      await shell.openExternal(url);
-      return { success: true, url };
-    } else {
-      return { success: false, error: 'Invalid protocol. Only HTTP and HTTPS are allowed.' };
-    }
+    await shell.openExternal(rawUrl);
+    return { success: true, url: rawUrl };
   } catch (err) {
     return { success: false, error: err instanceof Error ? err.message : 'Invalid URL' };
   }
 });
 
 // Engine Supervisor IPC Handlers
-ipcMain.handle('engine:get-status', () => {
+ipcMain.handle('engine:get-status', (event) => {
+  assertTrustedIpcSender(event);
   return engineSupervisor.getStatus();
 });
 
-ipcMain.handle('engine:start', async () => {
+ipcMain.handle('engine:start', async (event) => {
+  assertTrustedIpcSender(event);
   return engineSupervisor.start(configManager.getConfig());
 });
 
-ipcMain.handle('engine:stop', async () => {
+ipcMain.handle('engine:stop', async (event) => {
+  assertTrustedIpcSender(event);
   return engineSupervisor.stop();
 });
 
-ipcMain.handle('engine:restart', async () => {
+ipcMain.handle('engine:restart', async (event) => {
+  assertTrustedIpcSender(event);
   return engineSupervisor.restart(configManager.getConfig());
 });
 
 // Desktop Configuration IPC Handlers
-ipcMain.handle('config:get', () => {
+ipcMain.handle('config:get', (event) => {
+  assertTrustedIpcSender(event);
   return configManager.getConfig();
 });
 
-ipcMain.handle('config:set', (_event, patch: unknown) => {
+ipcMain.handle('config:set', (event, patch: unknown) => {
+  assertTrustedIpcSender(event);
   const sanitized = sanitizeConfigPatch(patch);
   const updated = configManager.setConfig(sanitized);
   if (typeof sanitized.alwaysOnTop === 'boolean' && mainWindow) {
@@ -327,7 +384,8 @@ ipcMain.handle('config:set', (_event, patch: unknown) => {
   return updated;
 });
 
-ipcMain.handle('config:reset', () => {
+ipcMain.handle('config:reset', (event) => {
+  assertTrustedIpcSender(event);
   const reset = configManager.resetConfig();
   applyClickThrough(reset.clickThroughOnIdle);
   return reset;
@@ -352,6 +410,8 @@ function revalidatePlacement() {
 }
 
 app.whenReady().then(() => {
+  session.defaultSession.setPermissionRequestHandler((_webContents, _permission, callback) => callback(false));
+  session.defaultSession.setPermissionCheckHandler(() => false);
   createMainWindow();
 
   // Forward engine status changes to renderer window

@@ -27,18 +27,20 @@ def detection(label="person", distance=0.9, region="CENTER", track_id=7,
               closing=0.4):
     return DetectedObject(
         label=label, confidence=0.9, bbox=BoundingBox(10, 20, 110, 220),
-        region=region, distance=distance, distance_provenance="SIMULATED",
+        region=region, distance=distance,
+        distance_provenance="SIMULATED" if distance is not None else "UNAVAILABLE",
         closing_rate_mps=closing, track_id=track_id,
     )
 
 
 def result(detections=None, announcements=(), index=5, action=NavigationAction.STOP,
-           reason="person 0.9 m ahead"):
+           reason="person 0.9 m ahead", model_status=None):
     return FrameResult(
         index=index, timestamp=1000.5,
         detections=list(detections or []),
         decision=NavigationDecision(action, reason),
         announcements=list(announcements),
+        model_status=model_status,
     )
 
 
@@ -81,16 +83,26 @@ def test_publishes_one_frame_per_result(publisher):
         "id": 7, "label": "person", "region": "CENTER",
         "distance_m": 0.9, "closing_mps": 0.4,
         "distance_provenance": "SIMULATED",
+        "confidence": 0.9, "detection_provenance": "UNAVAILABLE",
         "track_id": 7, "bbox": [10, 20, 110, 220],
     }]
+    assert frame["model_status"] == "UNAVAILABLE"
 
 
-def test_objects_without_distance_are_skipped(publisher):
+def test_model_status_is_carried_to_telemetry_without_claiming_detection(publisher):
+    frame = publisher.publish(result(model_status="MISSING"))
+
+    assert frame["model_status"] == "MISSING"
+
+
+def test_genuine_objects_remain_visible_without_distance(publisher):
     frame = publisher.publish(result([
         detection(track_id=1),
         detection(label="chair", distance=None, region="LEFT", track_id=None),
     ]))
-    assert [o["label"] for o in frame["obstacles"]] == ["person"]
+    assert [o["label"] for o in frame["obstacles"]] == ["person", "chair"]
+    assert "distance_m" not in frame["obstacles"][1]
+    assert frame["obstacles"][1]["distance_provenance"] == "UNAVAILABLE"
 
 
 def test_unknown_region_falls_back_to_center(publisher):
@@ -142,6 +154,74 @@ def test_root_provenance_follows_depth_not_the_camera(publisher):
         assert frame["provenance"] == "SIMULATED"
         assert frame["camera_provenance"] == "REAL"
         assert frame["depth_provenance"] == "SIMULATED"
+    finally:
+        pub.stop()
+
+
+def test_motion_detector_is_labelled_heuristic_not_model_backed():
+    from dataclasses import replace
+    from vision.motion_detector import MotionObstacleDetector
+
+    det = detection()
+    det.detection_provenance = "HEURISTIC"
+    pub = TelemetryPublisher(
+        scenario="approaching_person",
+        depth_provider="mock",
+        detector=MotionObstacleDetector(),
+    )
+    try:
+        frame = pub.publish(replace(
+            result([det]),
+            detection_provenance="HEURISTIC",
+            detection_status="ACTIVE",
+        ))
+        assert frame["detector_provenance"] == "HEURISTIC"
+        assert frame["detection_status"] == "ACTIVE"
+        assert frame["obstacles"][0]["detection_provenance"] == "HEURISTIC"
+    finally:
+        pub.stop()
+
+
+def test_missing_monocular_model_reports_depth_unavailable():
+    class MissingMonocular:
+        def get_frame(self):
+            return None
+
+        def health(self):
+            return {"status": "UNAVAILABLE", "error": "missing model"}
+
+    pub = TelemetryPublisher(
+        scenario="approaching_person",
+        depth_provider="monocular",
+        provider=MissingMonocular(),
+    )
+    try:
+        frame = pub.publish(result())
+        assert frame["provenance"] == "UNAVAILABLE"
+        assert frame["depth_provenance"] == "UNAVAILABLE"
+        assert frame["coverage"] == 0.0
+    finally:
+        pub.stop()
+
+
+def test_empty_model_frame_reports_active_model_without_objects():
+    from dataclasses import replace
+    from vision.onnx_detector import ONNXDetector
+
+    pub = TelemetryPublisher(
+        scenario="approaching_person",
+        depth_provider="mock",
+        detector=ONNXDetector(),
+    )
+    try:
+        frame = pub.publish(replace(
+            result(),
+            detection_provenance="MODEL",
+            detection_status="EMPTY",
+        ))
+        assert frame["detector_provenance"] == "MODEL"
+        assert frame["detection_status"] == "EMPTY"
+        assert frame["obstacles"] == []
     finally:
         pub.stop()
 

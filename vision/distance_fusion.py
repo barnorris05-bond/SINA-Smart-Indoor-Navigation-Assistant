@@ -17,13 +17,14 @@ Design:
 - Unavailable objects keep distance=None with provenance UNAVAILABLE:
   distance-aware navigation then falls back to spatial-only behavior.
 
-Note: fusion overwrites `distance` only for usable measurements
-(MEASURED or SIMULATED); objects keep whatever distance they had if a
-provider produced UNAVAILABLE this frame (e.g. legacy detectors that
-pre-fill distance).
+Every frame clears any detector-provided distance before applying the
+current provider result. An unavailable or stale result can never retain
+a numeric value from a previous frame.
 """
 
 import time
+import math
+from dataclasses import replace
 from typing import List, Optional
 
 from depth.provider import DepthProvider, DepthMeasurement, DistanceProvenance
@@ -50,6 +51,7 @@ class DistanceFusion:
         self._count = 0
         self._count_unavailable = 0
         self._count_stale = 0
+        self._estimated_by_track = {}
 
     # ======================================================
     # Lifecycle passthrough
@@ -81,6 +83,7 @@ class DistanceFusion:
         Non-2D shapes are tolerated via shape[:2].
         """
         now = self._clock()
+        active_estimated_tracks = set()
         for det in detections:
             measurement = self._provider.get_measurement(
                 (det.bbox.x1, det.bbox.y1, det.bbox.x2, det.bbox.y2),
@@ -88,7 +91,29 @@ class DistanceFusion:
                 label=det.label,
                 now=now,
             )
+            if (
+                measurement.usable
+                and measurement.provenance == DistanceProvenance.ESTIMATED
+                and det.track_id is not None
+                and (
+                    measurement.timestamp <= 0
+                    or now - measurement.timestamp <= self._stale_after_s
+                )
+            ):
+                track_id = det.track_id
+                previous = self._estimated_by_track.get(track_id)
+                distance = measurement.distance_m
+                if previous is not None:
+                    distance = 0.5 * float(distance) + 0.5 * previous
+                    measurement = replace(measurement, distance_m=distance)
+                self._estimated_by_track[track_id] = float(distance)
+                active_estimated_tracks.add(track_id)
             self._attach(det, measurement, now)
+        self._estimated_by_track = {
+            track_id: distance
+            for track_id, distance in self._estimated_by_track.items()
+            if track_id in active_estimated_tracks
+        }
         self._count += len(detections)
         return detections
 
@@ -98,12 +123,41 @@ class DistanceFusion:
         measurement: DepthMeasurement,
         now: float,
     ) -> None:
+        try:
+            timestamp = float(measurement.timestamp)
+        except (TypeError, ValueError):
+            timestamp = float("nan")
+        if not math.isfinite(timestamp) or timestamp < 0:
+            measurement = DepthMeasurement(
+                distance_m=None,
+                provenance=DistanceProvenance.UNAVAILABLE,
+                source=measurement.source,
+                reason="invalid_measurement_timestamp",
+                timestamp=now,
+            )
+        elif timestamp > now + 0.1:
+            measurement = DepthMeasurement(
+                distance_m=None,
+                provenance=DistanceProvenance.UNAVAILABLE,
+                source=measurement.source,
+                reason="future_measurement_timestamp",
+                timestamp=now,
+            )
+        elif measurement.distance_m is not None and not measurement.usable:
+            measurement = DepthMeasurement(
+                distance_m=None,
+                provenance=DistanceProvenance.UNAVAILABLE,
+                source=measurement.source,
+                reason="invalid_distance_value",
+                timestamp=timestamp,
+            )
+
         # Defense in depth: reject measurements older than the window
         # even if a provider mislabels them.
         if (
             measurement.distance_m is not None
-            and measurement.timestamp > 0
-            and (now - measurement.timestamp) > self._stale_after_s
+            and timestamp > 0
+            and (now - timestamp) > self._stale_after_s
         ):
             measurement = DepthMeasurement(
                 distance_m=None,
@@ -114,6 +168,7 @@ class DistanceFusion:
             )
 
         det.distance_source = measurement.source
+        det.distance = None
 
         if measurement.usable and (
             measurement.provenance in (DistanceProvenance.MEASURED, DistanceProvenance.ESTIMATED)
@@ -123,16 +178,13 @@ class DistanceFusion:
             det.distance_provenance = measurement.provenance.value
             return
 
-        # Simulated value produced but disallowed for navigation:
-        # stamp the object SIMULATED (honest labeling) and leave any
-        # previous distance value untouched.
+        # Simulated value produced but disallowed for navigation.
         if measurement.provenance == DistanceProvenance.SIMULATED:
             det.distance_provenance = DistanceProvenance.SIMULATED.value
             return
 
-        # Provider reported STALE or UNAVAILABLE: keep the previous
-        # distance value (legacy detectors may pre-fill one) and record
-        # the fresh provenance so consumers never mistake it for current.
+        # Provider reported STALE or UNAVAILABLE; the numeric distance was
+        # cleared above so it cannot be consumed as a current observation.
         if measurement.provenance in (
             DistanceProvenance.STALE,
             DistanceProvenance.UNAVAILABLE,

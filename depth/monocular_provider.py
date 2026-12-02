@@ -14,6 +14,7 @@ Supports:
 from __future__ import annotations
 
 import json
+import math
 from pathlib import Path
 from typing import Any, Callable, Optional, Tuple
 
@@ -33,9 +34,11 @@ class MonocularDepthProvider(DepthProvider):
         model_id: str = MONOCULAR_MODEL_ID,
         scale_path: Optional[Path] = None,
         clock: Optional[Callable[[], float]] = None,
+        stale_after_s: float = 2.0,
     ) -> None:
         import time
         self._clock = clock or time.time
+        self._stale_after_s = float(stale_after_s)
         self._model_id = model_id
         self._scale_path = Path(scale_path or MONOCULAR_SCALE_PATH)
         self._predictor = predictor
@@ -43,6 +46,11 @@ class MonocularDepthProvider(DepthProvider):
         self._latest_rgb: Optional[np.ndarray] = None
         self._latest_depth_map: Optional[np.ndarray] = None
         self._latest_timestamp: float = 0.0
+        self._latest_received_at: Optional[float] = None
+        self._prediction_attempted = False
+        self._load_error: Optional[str] = None
+        self._prediction_error: Optional[str] = None
+        self._scale_error: Optional[str] = None
 
         # Load metric scale sidecar
         self._scale = 1.0
@@ -56,7 +64,10 @@ class MonocularDepthProvider(DepthProvider):
                     data = json.load(f)
                     self._scale = float(data.get("scale", 1.0))
                     self._calibrated = bool(data.get("calibrated", False))
+                    if not math.isfinite(self._scale) or self._scale <= 0:
+                        raise ValueError("scale must be a finite positive number")
             except Exception as exc:
+                self._scale_error = str(exc)
                 logger.warning(f"MonocularDepthProvider: failed to load scale from {self._scale_path}: {exc}")
 
     @property
@@ -72,6 +83,7 @@ class MonocularDepthProvider(DepthProvider):
         self._pipe = None
         self._latest_rgb = None
         self._latest_depth_map = None
+        self._latest_received_at = None
 
     @property
     def is_calibrated(self) -> bool:
@@ -84,46 +96,73 @@ class MonocularDepthProvider(DepthProvider):
     def ingest(self, frame: Any) -> None:
         """FrameConsumer hook called on each input frame."""
         if hasattr(frame, "image") and frame.image is not None:
-            self._latest_rgb = frame.image
-            self._latest_timestamp = getattr(frame, "timestamp", self._clock())
+            image = np.asarray(frame.image)
+            if image.ndim != 3 or image.shape[2] != 3 or not image.size:
+                self._latest_rgb = None
+                self._latest_depth_map = None
+                self._latest_received_at = None
+                self._prediction_attempted = True
+                self._prediction_error = "frame must be a non-empty three-channel image"
+                return
+            self._latest_rgb = image
+            self._latest_timestamp = float(getattr(frame, "timestamp", self._clock()))
+            self._latest_received_at = self._clock()
             # Invalidate cached depth map until next query or compute
             self._latest_depth_map = None
+            self._prediction_attempted = False
+            self._prediction_error = None
 
     def _ensure_depth_map(self) -> Optional[np.ndarray]:
         if self._latest_depth_map is not None:
             return self._latest_depth_map
-        if self._latest_rgb is None:
+        if self._prediction_attempted or self._latest_rgb is None or self._scale_error:
             return None
+        self._prediction_attempted = True
 
         # Custom injectable predictor
-        if self._predictor is not None:
-            raw_depth = self._predictor(self._latest_rgb)
-            self._latest_depth_map = raw_depth * self._scale
-            return self._latest_depth_map
-
-        # Lazy load pipeline
-        if self._pipe is None:
-            try:
-                from transformers import pipeline
-                import torch
-                device = 0 if torch.cuda.is_available() else -1
-                self._pipe = pipeline(task="depth-estimation", model=self._model_id, device=device)
-            except Exception as exc:
-                logger.error(f"MonocularDepthProvider: failed to load model {self._model_id}: {exc}")
-                return None
-
         try:
-            from PIL import Image
-            # Convert BGR to RGB
-            rgb = self._latest_rgb[..., ::-1]
-            pil_img = Image.fromarray(rgb)
-            result = self._pipe(pil_img)
-            # pipeline returns dict with 'depth' PIL Image or tensor
-            depth_img = result["depth"]
-            depth_arr = np.array(depth_img, dtype=np.float32)
-            self._latest_depth_map = depth_arr * self._scale
+            if self._predictor is not None:
+                raw_depth = self._predictor(self._latest_rgb)
+            else:
+                if self._pipe is None:
+                    try:
+                        from transformers import pipeline
+                        import torch
+                        device = 0 if torch.cuda.is_available() else -1
+                        self._pipe = pipeline(
+                            task="depth-estimation",
+                            model=self._model_id,
+                            device=device,
+                            model_kwargs={"local_files_only": True},
+                        )
+                    except Exception as exc:
+                        self._load_error = str(exc)
+                        logger.error(
+                            f"MonocularDepthProvider: failed to load model "
+                            f"{self._model_id}: {exc}"
+                        )
+                        return None
+                from PIL import Image
+                rgb = self._latest_rgb[..., ::-1]
+                result = self._pipe(Image.fromarray(rgb))
+                if not isinstance(result, dict) or "depth" not in result:
+                    raise ValueError("model output must contain a depth map")
+                raw_depth = result["depth"]
+
+            depth = np.asarray(raw_depth, dtype=np.float32)
+            if depth.ndim != 2 or not depth.size:
+                raise ValueError("depth output must be a non-empty 2-D map")
+            valid = np.isfinite(depth) & (depth > 0.05)
+            if not np.any(valid):
+                raise ValueError("depth output contains no finite positive values")
+            depth = depth * self._scale
+            if not np.isfinite(depth[valid]).all():
+                raise ValueError("scaled depth output contains non-finite values")
+            self._latest_depth_map = depth
+            self._prediction_error = None
             return self._latest_depth_map
         except Exception as exc:
+            self._prediction_error = str(exc)
             logger.error(f"MonocularDepthProvider: depth prediction error: {exc}")
             return None
 
@@ -148,53 +187,39 @@ class MonocularDepthProvider(DepthProvider):
                 timestamp=timestamp,
             )
 
+        received_at = self._latest_received_at
+        if received_at is None or timestamp - received_at > self._stale_after_s:
+            return DepthMeasurement(
+                distance_m=None,
+                provenance=DistanceProvenance.STALE,
+                source=self.name,
+                reason="monocular frame is stale",
+                timestamp=received_at or timestamp,
+            )
+
         depth_map = self._ensure_depth_map()
         if depth_map is None:
-            # Fallback: pinhole geometric distance estimator when depth map model is absent
-            if bbox is not None and frame_shape is not None:
-                H_frame = frame_shape[0] if frame_shape[0] > 0 else 480
-                x1, y1, x2, y2 = bbox
-                box_h = max(10, y2 - y1)
-                # Typical indoor object heights in meters
-                height_map = {
-                    "person": 1.70,
-                    "chair": 0.85,
-                    "couch": 0.85,
-                    "bed": 0.80,
-                    "dining table": 0.75,
-                    "table": 0.75,
-                    "desk": 0.75,
-                    "door": 2.00,
-                    "bottle": 0.25,
-                    "cup": 0.15,
-                    "laptop": 0.25,
-                    "backpack": 0.50,
-                    "suitcase": 0.55,
-                    "obstacle": 0.70,
-                }
-                real_height = height_map.get(label.lower() if label else "obstacle", 0.70)
-                # Pinhole focal length assuming standard ~60 deg vertical FOV
-                f_y = float(H_frame) / 1.1547
-                dist = (f_y * real_height / float(box_h)) * self._scale
-                dist = max(0.3, min(12.0, float(dist)))
-                return DepthMeasurement(
-                    distance_m=round(dist, 2),
-                    provenance=DistanceProvenance.ESTIMATED,
-                    source=f"{self.name}:pinhole",
-                    reason=None,
-                    timestamp=timestamp,
-                )
-
             return DepthMeasurement(
                 distance_m=None,
                 provenance=DistanceProvenance.UNAVAILABLE,
                 source=self.name,
-                reason="no monocular depth map available",
+                reason=self._load_error or self._prediction_error or self._scale_error
+                or "no monocular depth map available",
                 timestamp=timestamp,
             )
 
         H, W = depth_map.shape[:2]
         x1, y1, x2, y2 = bbox
+        if frame_shape and len(frame_shape) >= 2:
+            frame_h, frame_w = frame_shape[:2]
+            if frame_h <= 0 or frame_w <= 0:
+                return DepthMeasurement(
+                    distance_m=None, provenance=DistanceProvenance.UNAVAILABLE,
+                    source=self.name, reason="invalid source frame dimensions",
+                    timestamp=timestamp,
+                )
+            x1, x2 = x1 * W / frame_w, x2 * W / frame_w
+            y1, y2 = y1 * H / frame_h, y2 * H / frame_h
         x1 = max(0, min(W - 1, int(x1)))
         y1 = max(0, min(H - 1, int(y1)))
         x2 = max(x1 + 1, min(W, int(x2)))
@@ -220,7 +245,7 @@ class MonocularDepthProvider(DepthProvider):
                 provenance=DistanceProvenance.UNAVAILABLE,
                 source=self.name,
                 reason="no valid depth pixels in ROI",
-                timestamp=now,
+                timestamp=timestamp,
             )
 
         # 35th percentile anchor
@@ -238,3 +263,25 @@ class MonocularDepthProvider(DepthProvider):
             reason=None,
             timestamp=timestamp,
         )
+
+    def health(self) -> dict:
+        """Current provider state; absent or invalid model output is explicit."""
+        if self._scale_error:
+            status, error = "UNAVAILABLE", self._scale_error
+        elif self._load_error:
+            status, error = "UNAVAILABLE", self._load_error
+        elif self._prediction_error:
+            status, error = "UNAVAILABLE", self._prediction_error
+        elif self._latest_depth_map is not None:
+            status, error = "ESTIMATED", None
+        elif self._latest_rgb is None:
+            status, error = "UNAVAILABLE", "no monocular frame ingested"
+        else:
+            status, error = "PENDING", None
+        return {
+            "provider": self.name,
+            "status": status,
+            "model_id": self._model_id,
+            "calibrated": self._calibrated,
+            "error": error,
+        }

@@ -284,9 +284,9 @@ class TestFusionContract:
         fused, _ = self._fuse(None)
         assert fused.distance_provenance == "UNAVAILABLE"
 
-    def test_unavailable_does_not_zero_a_previous_value(self):
+    def test_unavailable_clears_a_previous_value(self):
         fused, _ = self._fuse(None, prefill=2.3)
-        assert fused.distance == pytest.approx(2.3)  # kept, honestly stamped
+        assert fused.distance is None
         assert fused.distance_provenance == "UNAVAILABLE"
 
     def test_stale_value_never_reused_as_current(self):

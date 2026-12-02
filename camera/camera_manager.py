@@ -35,6 +35,7 @@ from config.camera import (
     get_stereo_align_socket,
 )
 from utils.logger import logger
+from camera.usb_link import describe_link, is_usb3_speed
 
 # ==========================================================
 # Camera Status Constants
@@ -95,6 +96,9 @@ class CameraManager:
         self._depth_last_frame_at: Optional[float] = None
         self._depth_frame_count: int = 0
         self._depth_start_at: Optional[float] = None
+        # Set when the stereo branch is refused because the link is not USB 3.x
+        # (surfaced in get_depth_health so the UI/logs can state the reason).
+        self._usb_block_reason: Optional[str] = None
 
     # ======================================================
     # Camera Lifecycle
@@ -153,6 +157,26 @@ class CameraManager:
         self.log("Resetting camera manager...")
         self.stop()
 
+    def _probe_usb_speed(self):
+        """Negotiated link speed of the attached device, or None if unknown.
+
+        Boots a short-lived device for the query and closes it immediately; the
+        caller builds and starts the real pipeline afterwards.
+        """
+        probe = None
+        try:
+            probe = dai.Device()
+            return probe.getUsbSpeed()
+        except Exception as error:  # pragma: no cover - hardware dependent
+            logger.warning(f"USB speed probe failed: {error}")
+            return None
+        finally:
+            if probe is not None:
+                try:
+                    probe.close()
+                except Exception:  # pragma: no cover - hardware dependent
+                    pass
+
     def _create_pipeline(self) -> None:
         """Create the DepthAI v3 pipeline with Camera node."""
         self.log("Creating pipeline...")
@@ -196,6 +220,7 @@ class CameraManager:
             self.depth_status = DEPTH_DISABLED
             self.depth_stream = None
             self.stereo_node = None
+            self._usb_block_reason = f"stereo_init_failed:{type(error).__name__}"
             logger.warning(f"Stereo depth disabled (RGB continues): {error}")
 
     def _initialize_depth_stream(self) -> None:
@@ -211,6 +236,42 @@ class CameraManager:
             self.stereo_node = None
             self.log("Stereo depth: DISABLED by config "
                      "(stereo gate off; mock-depth mode)")
+            return
+
+        # USB 3.x gate. Stereo at 640x400 does not fit a USB 2.0 link: DepthAI
+        # drops the XLink connection and reconnects in a loop, so the run never
+        # produces depth and never fails cleanly. Refuse to build the stereo
+        # branch on a slower link and report depth as unavailable instead.
+        # Fail closed: if the link speed cannot be confirmed as USB 3.x we do
+        # not build the stereo branch. An unconfirmed link is exactly how the
+        # XLink crash/reconnect loop starts, and looping forever is worse than
+        # reporting depth unavailable.
+        speed = self._probe_usb_speed()
+        if speed is None or not is_usb3_speed(speed):
+            self.depth_status = DEPTH_DISABLED
+            self.depth_stream = None
+            self.stereo_node = None
+            self._usb_block_reason = (
+                f"usb_speed:{describe_link(speed)}" if speed is not None
+                else "usb_speed:UNKNOWN"
+            )
+            if speed is None:
+                message = (
+                    "Stereo depth DISABLED: the OAK-D USB 3.x link could not "
+                    "be confirmed (no device answered the speed probe — it may "
+                    "be busy, unbooted or recovering from a previous crash). "
+                    "Depth will report UNAVAILABLE."
+                )
+            else:
+                message = (
+                    "Stereo depth DISABLED: OAK-D negotiated "
+                    f"{describe_link(speed)} (USB 2.0-class). USB 3.x is "
+                    "required for the stereo pipeline; use a USB 3 port and a "
+                    "USB 3 data cable, directly on the host. Depth will report "
+                    "UNAVAILABLE."
+                )
+            logger.error(message)
+            self.log(message)
             return
 
         self._build_stereo_branch()

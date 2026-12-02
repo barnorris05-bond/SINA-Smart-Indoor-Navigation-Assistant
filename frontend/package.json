@@ -1,12 +1,12 @@
 {
   "name": "sina-notch-frontend",
-  "version": "0.4.2",
+  "version": "0.4.4-dev.0",
   "private": true,
   "description": "SINA floating notch HUD: live navigation telemetry overlay (Electron + React + Vite)",
   "main": "dist-electron/main.js",
   "type": "module",
   "engines": {
-    "node": ">=20.19.0"
+    "node": ">=22.12.0"
   },
   "scripts": {
     "dev": "vite",
@@ -17,20 +17,34 @@
     "electron:dev": "npm run build && electron .",
     "typecheck": "tsc --noEmit",
     "test:geometry": "esbuild electron/windowGeometry.ts --platform=node --format=esm --outfile=dist-electron/geometry.mjs && node --test test/windowGeometry.test.mjs",
+    "test:security": "esbuild electron/securityPolicy.ts --platform=node --format=esm --outfile=dist-electron/securityPolicy.mjs && node --test test/securityPolicy.test.mjs",
+    "test:simulator": "esbuild src/services/simulator.ts --bundle --platform=node --format=esm --outfile=dist-electron/simulator.mjs && node --test test/simulator.test.mjs",
+    "test:telemetry-state": "esbuild src/services/telemetryState.ts --platform=node --format=esm --outfile=dist-electron/telemetryState.mjs && node --test test/telemetryState.test.mjs",
+    "test:backend-api": "esbuild src/services/backendApi.ts --platform=node --format=esm --outfile=dist-electron/backendApi.mjs && node --test test/backendApi.test.mjs",
+    "test:packaging-policy": "node --test test/packagingPolicy.test.mjs",
     "prepare:runtime": "powershell -NoProfile -ExecutionPolicy Bypass -File ../scripts/prepare-runtime.ps1",
     "package": "npm run prepare:runtime && npm run build && electron-builder --dir",
-    "dist": "npm run prepare:runtime && npm run build && electron-builder --win"
+    "dist": "npm run prepare:runtime && npm run build && electron-builder --win --publish never"
   },
   "build": {
     "appId": "com.sina.notch",
     "productName": "SINA",
     "directories": {
-      "output": "release"
+      "output": "release/development"
     },
+    "publish": null,
     "files": [
       "dist/**/*",
-      "dist-electron/**/*"
+      "dist-electron/main.js",
+      "dist-electron/preload.cjs"
     ],
+    "electronFuses": {
+      "runAsNode": false,
+      "enableNodeOptionsEnvironmentVariable": false,
+      "enableNodeCliInspectArguments": false,
+      "enableEmbeddedAsarIntegrityValidation": true,
+      "onlyLoadAppFromAsar": true
+    },
     "extraResources": [
       {
         "from": "../.runtime/python",
@@ -55,7 +69,7 @@
           "simulation/**/*",
           "utils/**/*",
           "vision/**/*",
-          "models/**/*",
+          "models/README.md",
           "main.py",
           "requirements.txt"
         ]
@@ -75,19 +89,22 @@
       "shortcutName": "SINA"
     }
   },
-  "dependencies": {
-    "lucide-react": "^1.16.0",
-    "react": "^19.0.0",
-    "react-dom": "^19.0.0"
+  "overrides": {
+    "tar": "8.0.5",
+    "minimatch@^10.2.5": "11.0.10",
+    "minimatch@^9.0.3": "11.0.10"
   },
   "devDependencies": {
     "@types/node": "^22.13.0",
     "@types/react": "^19.0.0",
     "@types/react-dom": "^19.0.0",
     "@vitejs/plugin-react": "^4.3.4",
-    "electron": "^34.2.0",
+    "electron": "45.6.0",
     "electron-builder": "^26.18.0",
     "esbuild": "^0.25.0",
+    "lucide-react": "^1.85.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
     "typescript": "^5.7.3",
     "vite": "^6.1.0"
   }

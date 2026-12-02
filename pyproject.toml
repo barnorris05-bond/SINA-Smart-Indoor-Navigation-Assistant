@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "sina-navigation"
-version = "1.0.0"
+version = "0.4.4.dev0"
 description = "SINA - offline-first Smart Indoor Navigation Assistant (OAK-D + mock depth)"
 readme = "README.md"
 requires-python = ">=3.10"
@@ -27,7 +27,8 @@ dependencies = [
 
 [project.optional-dependencies]
 speech = ["pyttsx3>=2.90"]
-oak = ["depthai==3.7.1", "ultralytics>=8.3"]
+oak = ["depthai==3.7.1"]
+vision = ["ultralytics>=8.3"]
 dev = ["pytest>=8.0", "pytest-cov>=5.0"]
 
 [project.urls]

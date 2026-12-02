@@ -1,0 +1,64 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  python:
+    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.10", "3.13"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+          cache: pip
+          cache-dependency-path: |
+            requirements.txt
+            requirements-dev.txt
+      - name: Install offline test dependencies
+        run: python -m pip install -r requirements-dev.txt
+      - name: Run pytest
+        run: python -m pytest -q
+      - name: Run unittest discovery
+        run: python -m unittest discover -s tests -t .
+      - name: Compile Python sources
+        run: python -m compileall -q app audio camera config depth evaluation gui navigation simulation utils vision main.py run_sina_notch.py
+
+  frontend:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22.12.0"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Install locked dependencies
+        working-directory: frontend
+        run: npm ci
+      - name: Audit dependencies
+        working-directory: frontend
+        run: npm audit --audit-level=moderate
+      - name: Audit production dependencies
+        working-directory: frontend
+        run: npm audit --omit=dev --audit-level=moderate
+      - name: Build renderer and Electron main process
+        working-directory: frontend
+        run: npm run build
+      - name: Run frontend and Electron tests
+        working-directory: frontend
+        run: |
+          npm run test:geometry
+          npm run test:security
+          npm run test:simulator
+          npm run test:telemetry-state
+          npm run test:backend-api
+          npm run test:packaging-policy

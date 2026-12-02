@@ -22,6 +22,7 @@ Provenance model (requirement: never fake real measurements):
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
 from enum import Enum
+import math
 from typing import Optional, Tuple
 
 import numpy as np
@@ -60,8 +61,14 @@ class DepthMeasurement:
     @property
     def usable(self) -> bool:
         """True when a distance value exists and may drive decisions."""
+        try:
+            distance = float(self.distance_m)
+        except (TypeError, ValueError):
+            return False
         return (
             self.distance_m is not None
+            and math.isfinite(distance)
+            and distance > 0.0
             and self.provenance in (DistanceProvenance.MEASURED,
                                     DistanceProvenance.SIMULATED,
                                     DistanceProvenance.ESTIMATED)

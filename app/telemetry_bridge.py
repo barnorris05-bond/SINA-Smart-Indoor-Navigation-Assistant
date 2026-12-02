@@ -22,6 +22,8 @@ the oldest frame is dropped when a slow client falls behind.
 from __future__ import annotations
 
 import json
+import math
+import numbers
 import os
 import queue
 import threading
@@ -82,8 +84,22 @@ def build_frame(
     fps: Optional[float] = None,
     camera_source: Optional[str] = None,
     detector_model: Optional[str] = None,
+    camera_status: Optional[str] = None,
+    detection_status: Optional[str] = None,
+    model_status: Optional[str] = None,
+    inference_ms: Optional[float] = None,
+    processing_ms: Optional[float] = None,
+    capture_to_processing_ms: Optional[float] = None,
+    processing_fps: Optional[float] = None,
+    dropped_frames: Optional[int] = None,
+    queue_length: Optional[int] = None,
 ) -> Dict[str, Any]:
     """Validate and assemble one telemetry frame (the schema the frontend expects)."""
+    if isinstance(seq, bool) or not isinstance(seq, int) or not 0 <= seq <= 2**53 - 1:
+        raise ValueError("seq must be a non-negative safe integer")
+    ts = _finite_number(
+        "ts", time.time() if ts is None else ts, minimum=0, exclusive_minimum=True
+    )
     if scenario not in SCENARIOS:
         raise ValueError(f"unknown scenario: {scenario!r}")
     if depth_provider not in DEPTH_PROVIDERS:
@@ -95,59 +111,184 @@ def build_frame(
 
     obs: List[Dict[str, Any]] = []
     for o in obstacles:
+        if not isinstance(o, dict):
+            raise ValueError("each obstacle must be an object")
         if o["region"] not in REGIONS:
             raise ValueError(f"unknown region: {o['region']!r}")
+        if not isinstance(o["id"], (str, int, float)) or isinstance(o["id"], bool):
+            raise ValueError("obstacle id must be a string or number")
+        if isinstance(o["id"], (int, float)) and not math.isfinite(o["id"]):
+            raise ValueError("obstacle id must be finite")
+        if not isinstance(o["label"], str) or not o["label"].strip():
+            raise ValueError("obstacle label must be a non-empty string")
         item: Dict[str, Any] = {
             "id": o["id"],
-            "label": str(o["label"]),
+            "label": o["label"],
             "region": o["region"],
-            "distance_m": float(o["distance_m"]),
-            "closing_mps": float(o.get("closing_mps", 0.0)),
+            "closing_mps": _finite_number(
+                "obstacle closing_mps", o.get("closing_mps", 0.0)
+            ),
         }
+        if o.get("distance_m") is not None:
+            item["distance_m"] = _finite_number(
+                "obstacle distance_m", o["distance_m"], minimum=0, exclusive_minimum=True
+            )
+        for key in ("confidence", "frame_timestamp", "ttc_s"):
+            if key in o and o[key] is not None:
+                item[key] = _finite_number(
+                    f"obstacle {key}",
+                    o[key],
+                    minimum=0,
+                    maximum=1 if key == "confidence" else None,
+                )
+        for key in ("detection_provenance", "distance_provenance"):
+            if key in o and o[key] is not None:
+                allowed = (*PROVENANCES, "STALE") if key == "distance_provenance" else (
+                    "MODEL", "HEURISTIC", "SIMULATED", "UNAVAILABLE"
+                )
+                if o[key] not in allowed:
+                    raise ValueError(f"unknown obstacle {key}: {o[key]!r}")
+                item[key] = str(o[key])
+        for key in ("detection_provenance", "frame_index", "class_id"):
+            if key in o and o[key] is not None and key != "detection_provenance":
+                value = o[key]
+                if isinstance(value, bool) or not isinstance(value, int):
+                    raise ValueError(f"obstacle {key} must be an integer")
+                item[key] = value
         if "track_id" in o and o["track_id"] is not None:
-            item["track_id"] = int(o["track_id"])
+            if isinstance(o["track_id"], bool) or not isinstance(o["track_id"], int):
+                raise ValueError("obstacle track_id must be an integer")
+            item["track_id"] = o["track_id"]
         if "bbox" in o and o["bbox"] is not None:
-            item["bbox"] = [int(v) for v in o["bbox"]]
-        if "ttc_s" in o and o["ttc_s"] is not None:
-            item["ttc_s"] = float(o["ttc_s"])
+            bbox = o["bbox"]
+            if (
+                not isinstance(bbox, (list, tuple))
+                or len(bbox) != 4
+                or any(isinstance(v, bool) or not isinstance(v, int) for v in bbox)
+                or bbox[0] > bbox[2]
+                or bbox[1] > bbox[3]
+            ):
+                raise ValueError("obstacle bbox must be four ordered integer coordinates")
+            item["bbox"] = list(bbox)
         if "risk_level" in o and o["risk_level"] is not None:
-            item["risk_level"] = str(o["risk_level"])
-        if "distance_provenance" in o and o["distance_provenance"] is not None:
-            item["distance_provenance"] = str(o["distance_provenance"])
+            if o["risk_level"] not in ("LOW", "MEDIUM", "HIGH", "CRITICAL"):
+                raise ValueError(f"unknown obstacle risk_level: {o['risk_level']!r}")
+            item["risk_level"] = o["risk_level"]
         obs.append(item)
 
+    coverage = _finite_number("coverage", coverage)
+    if not isinstance(audio_muted, bool):
+        raise ValueError("audio_muted must be a boolean")
+    if not isinstance(reason, str):
+        raise ValueError("reason must be a string")
+    if alert is not None and not isinstance(alert, str):
+        raise ValueError("alert must be a string or null")
     frame: Dict[str, Any] = {
-        "seq": int(seq),
-        "ts": float(time.time() if ts is None else ts),
+        "seq": seq,
+        "ts": ts,
         "scenario": scenario,
         "depth_provider": depth_provider,
         "provenance": provenance,
         "decision": decision,
         "reason": str(reason),
-        "coverage": max(0.0, min(1.0, float(coverage))),
-        "audio_muted": bool(audio_muted),
+        "coverage": max(0.0, min(1.0, coverage)),
+        "audio_muted": audio_muted,
         "obstacles": obs,
         "alert": alert or None,
     }
     if source_label is not None:
+        if not isinstance(source_label, str):
+            raise ValueError("source_label must be a string")
         frame["source_label"] = source_label
     if camera_provenance is not None:
+        if camera_provenance not in ("REAL", "SIMULATED"):
+            raise ValueError(f"unknown camera_provenance: {camera_provenance!r}")
         frame["camera_provenance"] = str(camera_provenance)
     if detector_provenance is not None:
+        if detector_provenance not in ("MODEL", "HEURISTIC", "SIMULATED", "UNAVAILABLE"):
+            raise ValueError(f"unknown detector_provenance: {detector_provenance!r}")
         frame["detector_provenance"] = str(detector_provenance)
     if depth_provenance is not None:
+        if depth_provenance not in PROVENANCES:
+            raise ValueError(f"unknown depth_provenance: {depth_provenance!r}")
         frame["depth_provenance"] = str(depth_provenance)
     if tracking_provenance is not None:
+        if tracking_provenance not in ("MODEL", "HEURISTIC", "SIMULATED", "UNAVAILABLE"):
+            raise ValueError(f"unknown tracking_provenance: {tracking_provenance!r}")
         frame["tracking_provenance"] = str(tracking_provenance)
     if risk_provenance is not None:
+        if risk_provenance not in (
+            "MODEL", "HEURISTIC", "ESTIMATED", "SIMULATED", "UNAVAILABLE"
+        ):
+            raise ValueError(f"unknown risk_provenance: {risk_provenance!r}")
         frame["risk_provenance"] = str(risk_provenance)
     if fps is not None:
-        frame["fps"] = round(float(fps), 1)
+        frame["fps"] = round(_finite_number("fps", fps, minimum=0), 1)
     if camera_source is not None:
+        if not isinstance(camera_source, str):
+            raise ValueError("camera_source must be a string")
         frame["camera_source"] = str(camera_source)
     if detector_model is not None:
+        if not isinstance(detector_model, str):
+            raise ValueError("detector_model must be a string")
         frame["detector_model"] = str(detector_model)
+    if camera_status is not None:
+        if camera_status not in ("CONNECTED", "SIMULATED", "UNAVAILABLE", "STALE"):
+            raise ValueError(f"unknown camera_status: {camera_status!r}")
+        frame["camera_status"] = str(camera_status)
+    if detection_status is not None:
+        if detection_status not in ("ACTIVE", "EMPTY", "FILTERED", "UNAVAILABLE", "STALE"):
+            raise ValueError(f"unknown detection_status: {detection_status!r}")
+        frame["detection_status"] = str(detection_status)
+    if model_status is not None:
+        if model_status not in (
+            "AVAILABLE", "MISSING", "INITIALIZATION_FAILED", "UNAVAILABLE"
+        ):
+            raise ValueError(f"unknown model_status: {model_status!r}")
+        frame["model_status"] = model_status
+    for key, value in (
+        ("inference_ms", inference_ms),
+        ("processing_ms", processing_ms),
+        ("capture_to_processing_ms", capture_to_processing_ms),
+        ("processing_fps", processing_fps),
+    ):
+        if value is not None:
+            frame[key] = round(_finite_number(key, value, minimum=0), 2)
+    if dropped_frames is not None:
+        frame["dropped_frames"] = _nonnegative_integer("dropped_frames", dropped_frames)
+    if queue_length is not None:
+        frame["queue_length"] = _nonnegative_integer("queue_length", queue_length)
     return frame
+
+
+def _finite_number(
+    name: str,
+    value: Any,
+    *,
+    minimum: Optional[float] = None,
+    maximum: Optional[float] = None,
+    exclusive_minimum: bool = False,
+) -> float:
+    if isinstance(value, bool) or not isinstance(value, numbers.Real):
+        raise ValueError(f"{name} must be a finite number")
+    try:
+        number = float(value)
+    except (TypeError, ValueError, OverflowError) as exc:
+        raise ValueError(f"{name} must be a finite number") from exc
+    if not math.isfinite(number):
+        raise ValueError(f"{name} must be a finite number")
+    if minimum is not None and (number <= minimum if exclusive_minimum else number < minimum):
+        qualifier = "greater than" if exclusive_minimum else "at least"
+        raise ValueError(f"{name} must be {qualifier} {minimum}")
+    if maximum is not None and number > maximum:
+        raise ValueError(f"{name} must be at most {maximum}")
+    return number
+
+
+def _nonnegative_integer(name: str, value: Any) -> int:
+    if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+        raise ValueError(f"{name} must be a non-negative integer")
+    return value
 
 
 def validate_control_patch(patch: Any) -> Dict[str, Any]:

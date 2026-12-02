@@ -57,6 +57,23 @@ def test_build_frame_rejects_invalid(bad):
         _frame(**bad)
 
 
+@pytest.mark.parametrize("overrides", [
+    {"seq": -1},
+    {"seq": 2**53},
+    {"ts": float("nan")},
+    {"coverage": float("inf")},
+    {"obstacles": [{"id": 1, "label": "person", "region": "CENTER",
+                    "confidence": 1.1}]},
+    {"obstacles": [{"id": 1, "label": "person", "region": "CENTER",
+                    "distance_m": float("nan")}]},
+    {"obstacles": [{"id": 1, "label": "person", "region": "CENTER",
+                    "detection_provenance": "MODEL", "bbox": [0, 0, 2]}]},
+])
+def test_build_frame_rejects_malformed_numeric_and_obstacle_values(overrides):
+    with pytest.raises(ValueError):
+        _frame(**overrides)
+
+
 def test_control_validation():
     assert validate_control_patch({"audio_muted": True}) == {"audio_muted": True}
     for bad in ({"audio_muted": "yes"}, {"scenario": "x"}, {"volume": 3}, [1]):
@@ -240,7 +257,7 @@ def test_plan_run_allows_telemetry_with_video():
         visualize=False,
         no_audio=True,
         detector='auto',
-        weights='yolo11n.pt',
+        weights=None,
         mock_mode='auto',
         loop=False,
         max_frames=None,

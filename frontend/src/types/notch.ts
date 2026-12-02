@@ -30,13 +30,18 @@ export interface Obstacle {
   id: number | string;
   label: string;
   region: Region;
-  distance_m: number; // fused distance
+  distance_m?: number; // fused distance, omitted when unavailable
   closing_mps: number; // >0 means approaching
   track_id?: number;
   bbox?: [number, number, number, number];
   ttc_s?: number;
   risk_level?: 'LOW' | 'MEDIUM' | 'HIGH' | 'CRITICAL';
   distance_provenance?: 'MEASURED' | 'ESTIMATED' | 'SIMULATED' | 'UNAVAILABLE' | 'STALE';
+  detection_provenance?: 'MODEL' | 'HEURISTIC' | 'SIMULATED' | 'UNAVAILABLE';
+  confidence?: number;
+  class_id?: number;
+  frame_index?: number;
+  frame_timestamp?: number;
 }
 
 export interface TelemetryFrame {
@@ -45,7 +50,7 @@ export interface TelemetryFrame {
   scenario: Scenario;
   depth_provider: DepthProvider;
   provenance: Provenance; // never STALE from backend; STALE is derived client-side
-  decision: Decision;
+  decision: Decision | null;
   reason: string;
   coverage: number; // 0..1 valid-depth fraction
   audio_muted: boolean;
@@ -53,13 +58,23 @@ export interface TelemetryFrame {
   alert?: string | null; // text spoken (TTS) on this frame, if any
   source_label?: string | null; // set when scenario === '__external__'
   camera_provenance?: 'REAL' | 'SIMULATED';
-  detector_provenance?: 'REAL' | 'SIMULATED' | 'UNAVAILABLE';
+  detector_provenance?: 'MODEL' | 'HEURISTIC' | 'SIMULATED' | 'UNAVAILABLE';
   depth_provenance?: 'MEASURED' | 'ESTIMATED' | 'SIMULATED' | 'UNAVAILABLE';
-  tracking_provenance?: 'REAL' | 'SIMULATED' | 'UNAVAILABLE';
-  risk_provenance?: 'REAL' | 'ESTIMATED' | 'SIMULATED' | 'UNAVAILABLE';
+  tracking_provenance?: 'MODEL' | 'HEURISTIC' | 'SIMULATED' | 'UNAVAILABLE';
+  risk_provenance?: 'MODEL' | 'HEURISTIC' | 'ESTIMATED' | 'SIMULATED' | 'UNAVAILABLE';
+  camera_status?: 'CONNECTED' | 'SIMULATED' | 'UNAVAILABLE' | 'STALE';
+  detection_status?: 'ACTIVE' | 'EMPTY' | 'FILTERED' | 'UNAVAILABLE' | 'STALE';
+  model_status?: 'AVAILABLE' | 'MISSING' | 'INITIALIZATION_FAILED' | 'UNAVAILABLE';
+  engine_status?: 'STARTING' | 'CONNECTED' | 'RECONNECTING' | 'DISCONNECTED' | 'STOPPED' | 'FATAL';
   fps?: number;
   camera_source?: string;
   detector_model?: string;
+  inference_ms?: number;
+  processing_ms?: number;
+  capture_to_processing_ms?: number;
+  processing_fps?: number;
+  dropped_frames?: number;
+  queue_length?: number;
 }
 
 export interface Controls {
@@ -72,7 +87,7 @@ export interface AlertEntry {
   id: number;
   ts: number;
   text: string;
-  decision: Decision;
+  decision: Decision | null;
 }
 
 export type LinkMode = 'connecting' | 'live' | 'demo' | 'stale';

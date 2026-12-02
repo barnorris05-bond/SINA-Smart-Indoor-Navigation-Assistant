@@ -5,11 +5,14 @@ watches a camera feed, fuses object detections with depth, decides what the
 user should do over time, and speaks it — while showing an operator exactly
 how confident that decision is and where its numbers came from.
 
-> **Status: software complete, hardware validation pending.**
-> Sprints A–D are implemented and covered by the offline suite. The OAK-D
-> path (`--provider oak`) is written and refuses to pretend otherwise, but
-> it has **not** been validated on a device: no USB 3.x port/cable was
-> available during development. See [Hardware deployment](#hardware-deployment-oak-d).
+> **Status: active development; the 0.4.3 r2 candidate is preserved, not current source.**
+> This worktree contains newer source changes that are not in the preserved
+> `frontend\release\0.4.3\` binaries. The attached OAK-D-S2 negotiates USB 2.0
+> (`UsbSpeed.HIGH`); the stereo provider fails closed and remains unvalidated.
+> The unreleased source is identified as `0.4.4-dev.0` (desktop) /
+> `0.4.4.dev0` (Python); these are development identifiers, not a public release.
+> See [Hardware deployment](#hardware-deployment-oak-d) and the
+> [0.4.3 release manifest](docs/releases/SINA_0.4.3_RELEASE_MANIFEST.md).
 
 ---
 
@@ -35,6 +38,29 @@ Any extra flags are forwarded to SINA (e.g. `--max-frames 60`).
 
 For manual step-by-step setup, see [commands.txt](commands.txt).
 
+### Developer setup
+
+On Windows, install Python 3.10+ and Node.js 22.12+; create the Python
+environment and install test/runtime dependencies:
+
+```powershell
+py -3.13 -m venv .venv
+.\.venv\Scripts\Activate.ps1
+python -m pip install -r requirements-dev.txt
+Push-Location frontend
+npm ci
+npm run build
+Pop-Location
+```
+
+Run the browser HUD with `npm run dev` from `frontend`; it uses the visibly
+simulated in-browser data unless a telemetry bridge is configured. Run the
+desktop HUD with `npm run electron:dev`. Python supports `--scenario`,
+`--video`, `--image-dir`, `--webcam`, and `--camera`; only explicitly selected
+inputs access hardware. Optional OAK-D support is installed with
+`requirements-oak.txt`; optional YOLO support uses `requirements-vision.txt`
+and an authorized local model. See [models/README.md](models/README.md).
+
 ---
 
 ## Why this design
@@ -46,9 +72,9 @@ Two rules shape the whole codebase:
    as simulated in the logs, the HUD and the JSONL records. A stale reading is
    never reused silently, and "unknown" is never treated as "safe".
 2. **Run without hardware, without ML, without a display.** The default run is
-   a deterministic synthetic scenario through the real decision pipeline. No
-   `depthai`, no `ultralytics`, no `torch`, no PyPI wheels beyond NumPy and
-   OpenCV.
+   a deterministic synthetic scenario through the real decision pipeline. The
+   offline path does not import `depthai`, `ultralytics`, or `torch`. Core
+   installation includes NumPy, OpenCV, and optional-at-runtime `pyttsx3`.
 
 That is what makes the interesting parts — risk hysteresis, temporal
 stabilization, announcement gating — testable on any laptop.
@@ -164,9 +190,10 @@ python main.py --headless --no-audio
 python main.py --visualize
 ```
 
-The default run is the `mixed` scenario at 15 fps with the mock depth stack
-and log-only announcements. **No hardware is touched** unless you pass
-`--camera` or `--provider oak`.
+The default run is the `mixed` scenario at 15 fps with the mock depth stack.
+Speech is enabled by default when its runtime and audio device are available;
+use `--no-audio` for log-only announcements. **No hardware is touched** unless
+you pass `--camera`, `--webcam`, or `--provider oak`.
 
 ### Built-in synthetic scenarios
 
@@ -187,12 +214,13 @@ python main.py --scenario crossing_chair --headless --no-audio --max-frames 30
 ### Recorded video / image folders
 
 ```bash
-python main.py --video corridor.mp4 --weights yolo11n.pt     # needs requirements-oak.txt
+python main.py --video corridor.mp4 --detector yolo --weights models/authorized-model.pt
 python main.py --image-dir frames/ --headless --no-audio
 ```
 
-These paths use the YOLO detector, so they need `ultralytics` (and therefore
-PyTorch). The synthetic path never does.
+Recorded video and image folders default to the motion heuristic, not YOLO.
+For authorized model-backed detection, install `requirements-vision.txt` and
+provide a local model explicitly. The synthetic path never loads a model.
 
 ---
 
@@ -202,15 +230,16 @@ PyTorch). The synthetic path never does.
 
 | Flag | Values | Default | Meaning |
 |---|---|---|---|
-| `--provider` | `mock`, `oak` | `mock` | depth source. `mock` = **SIMULATED**; `oak` = **MEASURED** stereo (needs USB 3.x) |
+| `--provider` | `mock`, `oak`, `monocular` | `mock` | distance source. `mock` = **SIMULATED**; `monocular` = **ESTIMATED**; `oak` = **MEASURED** only while depth is available (requires USB 3.x) |
 | `--scenario` | `NAME` | `mixed` | built-in synthetic scenario |
 | `--replay` | `FILE.json` | — | synthetic scenario loaded from JSON |
 | `--video` | `PATH` | — | video file input (lazy OpenCV) |
 | `--image-dir` | `DIR` | — | directory of images, natural filename order |
 | `--camera` | flag | off | live OAK-D RGB only; depth still from `--provider` |
+| `--webcam` | `INDEX_OR_URL` | off | live USB webcam index or IP stream URL |
 | `--list-scenarios` | flag | — | print scenarios and exit |
-| `--detector` | `auto`, `yolo`, `truth`, `none` | `auto` | `auto` = `truth` for synthetic input, `yolo` otherwise |
-| `--weights` | `PATH` | `yolo11n.pt` | YOLO weights, resolved against the project root first |
+| `--detector` | `auto`, `onnx`, `yolo`, `motion`, `truth`, `none` | `auto` | `auto` = `truth` for synthetic, `motion` otherwise unless explicit local model weights are supplied |
+| `--weights` | `PATH` | — | explicit local model; verify its authorization before use |
 | `--mock-mode` | `auto`, `scenario`, `bbox`, `depthmap` | `auto` | mock depth strategy; `auto` = `depthmap` for scenarios |
 | `--loop` | flag | off | restart finite sources (combine with `--max-frames`) |
 | `--max-frames` | `N` | — | stop after N frames |
@@ -224,20 +253,28 @@ PyTorch). The synthetic path never does.
 Exit codes: `0` success, `2` usage/input/startup error (one line, no traceback).
 
 `--headless` and `--visualize` are mutually exclusive, as are the input
-flags (`--scenario` / `--replay` / `--video` / `--image-dir` / `--camera`).
+flags (`--scenario` / `--replay` / `--video` / `--image-dir` / `--camera` / `--webcam`).
 
 ---
 
-## Detector selection (0.3.0)
+## Detector selection
 
 `--detector auto` resolves at plan time, never at the first frame:
 
 | Input | `auto` chooses |
 |---|---|
 | synthetic (`--scenario`, `--replay`) | `truth` (ground-truth stand-in) |
-| webcam / video / images / OAK-D | `onnx` if an ONNX model resolves, else `yolo` if `ultralytics` imports, else `motion` |
+| webcam / video / images / OAK-D | `motion`, unless an explicit `--weights` path resolves to an ONNX or local YOLO model |
+
+`auto` does not select repository-local weights implicitly. The tracked
+`yolo11n.pt` file has no verified provenance/license in this project and is not
+selected automatically. Explicit model use requires a local path and the
+operator to verify its authorization. A motion result is always labelled
+`HEURISTIC`, never model inference.
 
 Explicit values: `--detector onnx | yolo | motion | truth | none`.
+YOLO requires `--weights` and the optional vision dependencies. The repository
+does not validate the license or provenance of local weights.
 
 - **onnx** runs YOLOv8 / YOLO11 models through OpenCV DNN — no PyTorch, no
   ultralytics. Put weights at `models/yolov8n.onnx` (see `models/README.md`) or
@@ -249,9 +286,9 @@ Explicit values: `--detector onnx | yolo | motion | truth | none`.
   regions. It detects *movement*, not object identity.
 - **truth** is the synthetic ground-truth stand-in and is labelled SIMULATED.
 
-Detector readiness is reported honestly in telemetry: `detector_provenance` is
-`SIMULATED` for `truth`, `UNAVAILABLE` for `none`, and `REAL` for actual frame
-detectors (onnx / yolo / motion). `detector_model` shows the short id, e.g.
+Detector readiness is reported honestly in telemetry: `MODEL` for ONNX/YOLO,
+`HEURISTIC` for motion, `SIMULATED` for synthetic truth, and `UNAVAILABLE`
+when no valid output exists. `detector_model` shows the short id, e.g.
 `onnx:yolov8n` or `motion`.
 
 Live webcam run with the notch HUD:
@@ -413,16 +450,22 @@ The suite also asserts that a headless offline run imports **no** `cv2`,
 
 ## Hardware deployment (OAK-D)
 
-Ready for validation, deliberately unvalidated so far.
+Ready for later validation, but not accepted: the attached OAK-D-S2 negotiates
+USB 2.0 (`UsbSpeed.HIGH`). Stereo initialization is refused unless USB 3.x is
+confirmed; RGB operation remains separate.
 
 1. **USB 3.x is mandatory.** USB 2.0 is treated as a hard failure in the
    bring-up diagnostics — not a degraded mode. Use a USB 3 cable and a USB 3
    port; hubs are a common cause of `X_LINK_DEVICE_NOT_FOUND`.
-2. Install the hardware extras (this is the only place PyTorch appears):
+2. Install the OAK-D hardware dependency:
 
    ```bash
    pip install -r requirements-oak.txt
    ```
+
+   This does not install a model inference runtime. To use authorized YOLO
+   weights for video or RGB input, separately install
+   `requirements-vision.txt`.
 
 3. Verify the link **before** trusting any number:
 
@@ -437,9 +480,9 @@ Ready for validation, deliberately unvalidated so far.
    python main.py --provider oak --visualize
    ```
 
-   The banner switches to `MEASURED stereo`, and every distance badge reads
-   `MEASURED`. If the device is missing or slow-linked, SINA exits `2` with a
-   one-line error instead of looping over black frames.
+   The banner reports `MEASURED stereo` only while depth frames are available.
+   A missing device is a clear startup error; an unconfirmed/slow USB link
+   keeps RGB operation available and reports stereo depth as `UNAVAILABLE`.
 
 5. Calibrate before drawing any safety conclusion. The thresholds in
    `config/` are development/test values (documented as such); the temporal
@@ -448,9 +491,26 @@ Ready for validation, deliberately unvalidated so far.
 
 ---
 
-## Desktop packaging (0.3.0)
+## Windows desktop distribution
 
-Artifacts land in `frontend/release/` (earlier versions are preserved):
+The Windows x64 **0.4.3 r2 engineering candidate** was built and accepted
+before the newer Phase 14 source changes. Its unsigned installer and portable executable are in the
+ignored `frontend/release/0.4.3/` directory; they have **not** been published
+or uploaded. The latest public GitHub release remains `v0.4.0` with no binary
+assets, so local paths are not download links. Dependency advisories have
+been remediated and the final full and production npm audits report zero
+findings. The physical webcam path, the native transparent overlay and IPC
+sender rejection were accepted on one Windows machine (single 125% display).
+An OAK-D-S2 is attached and boots, but it negotiates a USB 2.0 link
+(`UsbSpeed.HIGH`), so the stereo pipeline refuses to start and depth is
+reported UNAVAILABLE: physical depth remains unvalidated.
+Public distribution is still not recommended: the binaries are unsigned. See the
+[acceptance report](docs/SINA_WEB_SIMULATOR_DOWNLOADS_AND_FINAL_ACCEPTANCE.md),
+[0.4.3 candidate manifest](docs/releases/SINA_0.4.3_RELEASE_MANIFEST.md), and
+[historical 0.4.2 manifest](docs/releases/SINA_0.4.2_RELEASE_MANIFEST.md) for
+artifact hashes, test results, and remaining limitations.
+
+The historical 0.3.0 build produced:
 
 - `SINA Setup 0.3.0.exe` — NSIS installer
 - `SINA 0.3.0.exe` — portable build
@@ -461,15 +521,21 @@ cd frontend
 npm run dist      # renderer + electron bundles + installer + portable
 ```
 
-The package ships the renderer, the Electron main/preload bundles and the
-Python engine source under `resources/engine/` (including `gui/` and `models/`).
+The Windows package includes the renderer, Electron main/preload bundles,
+Python engine source, and an embedded Python runtime. The 0.4.3 artifacts do
+**not** include ONNX model weights. Their default synthetic scenario uses
+generated data and is not a camera or mobility-safety test. This source is
+newer than r2; build a separately versioned candidate after acceptance and
+never point the new build at the preserved `release/0.4.3` directory.
 
 ### Bundled Python runtime (0.4.x)
 
-0.4.x **ships its own Python runtime**, so a clean Windows machine needs no
-Python install and no `pip install`. `resources/python/` is a python.org
-embeddable distribution (3.13.9) with `numpy`, `opencv-python` and `pyttsx3`
-installed into `Lib/site-packages`.
+0.4.x **ships its own Python runtime**, so the built-in synthetic scenario
+needs no separate Python install or `pip install`. `resources/python/` is a
+python.org embeddable distribution (3.13.9) with `numpy`, `opencv-python` and
+`pyttsx3` installed into `Lib/site-packages`. Camera/OAK-D and model-backed
+perception still require separate hardware acceptance; no ONNX weights are
+bundled in the current 0.4.3 artifacts.
 
 Build it once (idempotent; ~70 MB, gitignored):
 
@@ -528,11 +594,23 @@ vision/        detectors, tracker, fusion, motion, drawing
 
 ## Limitations
 
-- **OAK-D path not validated on hardware.** No USB 3.x port was available.
-  The code path exits cleanly rather than guessing.
-- **HUD window not visually reviewed.** Rendering is covered structurally and
-  pixel-wise by tests (shape, dtype, immutability, visible change) and by
-  exported PNGs; nobody has looked at it on a monitor yet.
+- **OAK-D stereo depth not validated on hardware.** An OAK-D-S2
+  (`184430102190ED0F00`, RVC2, IMX214 + 2× OV7251) is attached and boots, but it
+  enumerates as `UsbSpeed.HIGH` (USB 2.0) and USB 3.x is mandatory for stereo.
+  The camera manager now refuses to build the stereo branch on an unconfirmed
+  link and reports depth UNAVAILABLE (before, DepthAI dropped the XLink
+  connection and reconnected in a loop until the run was killed). The USB
+  webcam path was exercised in the current Python source: ASUS FHD, 640×480
+  at ~31 fps, clean release, no frames persisted. That does not validate the
+  preserved 0.4.3 r2 packaged binaries against the newer Phase 14 source.
+- **Overlay accepted on one display only.** Transparency, frameless/topmost
+  behaviour, focus avoidance and 125% DPI scaling were verified, and the idle
+  pill was visually reviewed over a real application window (dark glass, no
+  opaque rectangle, no clipping). Multi-monitor, other scalings, the expanded
+  panels and the interactive installer wizard were not reviewed.
+- **Phase 14 renderer source is newer than the preserved r2 binaries.** The
+  native overlay's earlier acceptance does not prove that these source changes
+  are in the packaged artifacts.
 - **YOLO inference and TTS were exercised only through fakes** in this
   environment; `ultralytics`/`pyttsx3` are not installed in the offline venv.
 - **Thresholds are not safety-calibrated.** They are development values, and

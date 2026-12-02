@@ -55,6 +55,9 @@ def person_frame(center_x=320, box_w=60, box_h=200, bright=220):
 class FakeDetector(ObjectDetector):
     """Returns the ground-truth object the frame was built with."""
 
+    provenance = "SIMULATED"
+    source_id = "fixture"
+
     def load_model(self):
         pass
 

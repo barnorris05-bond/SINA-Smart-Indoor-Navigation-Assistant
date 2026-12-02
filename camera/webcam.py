@@ -14,6 +14,7 @@ import sys
 import threading
 import time
 from typing import Optional, Union
+from urllib.parse import urlsplit
 
 import numpy as np
 
@@ -23,6 +24,15 @@ from utils.logger import logger
 
 class WebcamFrameSource(FrameSource):
     """Live webcam or network IP camera stream with resilient background capture."""
+
+    # Once the newest captured image is older than this, the device is treated
+    # as lost and read() reports end-of-stream instead of replaying the last
+    # image forever. Without it a disconnected camera would keep feeding the
+    # pipeline a frozen frame and the HUD would present old perception as live.
+    # Matches the existing `is_stale` window; the capture thread attempts to
+    # reconnect in the meantime, so a shorter interruption is not fatal.
+    STALL_AFTER_S = 2.0
+    INITIAL_FRAME_TIMEOUT_S = 2.5
 
     def __init__(
         self,
@@ -42,6 +52,15 @@ class WebcamFrameSource(FrameSource):
         self._lock = threading.Lock()
         self._latest_image: Optional[np.ndarray] = None
         self._latest_timestamp: float = 0.0
+        # Elapsed time (seconds since open) at which the held image was actually
+        # captured. read() must report THIS, not the time of the read call: a
+        # stalled camera keeps serving its last image, and stamping reads would
+        # make that frozen frame look fresh and advance the pipeline clock.
+        self._latest_capture_elapsed: float = 0.0
+        self._capture_seq = 0
+        self._latest_capture_seq = 0
+        self._last_delivered_seq = 0
+        self._dropped_frames = 0
         self._index = 0
         self._started_at = 0.0
         self._measured_fps: float = float(fps)
@@ -53,8 +72,19 @@ class WebcamFrameSource(FrameSource):
     def name(self) -> str:
         if isinstance(self._source, int):
             return f"webcam:{self._source}"
-        # For URL, mask credentials if present
-        return f"stream:{self._source}"
+        # A stream URL may contain credentials, tokens, or path-based secrets.
+        # Keep only the endpoint authority in diagnostics and telemetry.
+        try:
+            parsed = urlsplit(self._source)
+            host = parsed.hostname
+            if not parsed.scheme or not host:
+                return "stream:network-camera"
+            if ":" in host:
+                host = f"[{host}]"
+            port = f":{parsed.port}" if parsed.port is not None else ""
+            return f"stream:{parsed.scheme}://{host}{port}"
+        except ValueError:
+            return "stream:network-camera"
 
     @property
     def is_live(self) -> bool:
@@ -68,7 +98,16 @@ class WebcamFrameSource(FrameSource):
     def is_stale(self) -> bool:
         if self._latest_timestamp == 0.0:
             return True
-        return (time.time() - self._latest_timestamp) > 2.0
+        return (time.monotonic() - self._latest_timestamp) > self.STALL_AFTER_S
+
+    @property
+    def dropped_frames(self) -> int:
+        return self._dropped_frames
+
+    @property
+    def queue_length(self) -> int:
+        with self._lock:
+            return int(self._latest_capture_seq > self._last_delivered_seq)
 
     def _open_capture(self):
         cv2 = self._cv2
@@ -87,6 +126,11 @@ class WebcamFrameSource(FrameSource):
         return cap
 
     def open(self) -> None:
+        if self._thread is not None and self._thread.is_alive():
+            raise FrameSourceError(
+                f"camera capture thread for {self.name} is still shutting down"
+            )
+        self._thread = None
         if self._cap is not None:
             return
         self._cv2 = _require_cv2()
@@ -102,10 +146,14 @@ class WebcamFrameSource(FrameSource):
         self._cap = cap
         self._stop_event.clear()
         self._index = 0
-        self._started_at = time.time()
+        self._started_at = time.monotonic()
         self._last_fps_calc = self._started_at
         self._frame_count = 0
         self._consecutive_failures = 0
+        self._capture_seq = 0
+        self._latest_capture_seq = 0
+        self._last_delivered_seq = 0
+        self._dropped_frames = 0
 
         self._thread = threading.Thread(
             target=self._capture_worker,
@@ -115,15 +163,21 @@ class WebcamFrameSource(FrameSource):
         self._thread.start()
 
         # Wait briefly for first frame
-        deadline = time.time() + 2.5
-        while time.time() < deadline:
+        deadline = time.monotonic() + self.INITIAL_FRAME_TIMEOUT_S
+        while time.monotonic() < deadline:
             with self._lock:
                 if self._latest_image is not None:
                     break
             time.sleep(0.05)
+        else:
+            self.close()
+            raise FrameSourceError(
+                f"camera source {self.name} opened but produced no frame within "
+                f"{self.INITIAL_FRAME_TIMEOUT_S:.1f}s"
+            )
 
     def _capture_worker(self) -> None:
-        last_frame_time = time.time()
+        last_frame_time = time.monotonic()
         while not self._stop_event.is_set():
             if self._cap is None or not self._cap.isOpened():
                 # Attempt auto-reconnect
@@ -144,7 +198,7 @@ class WebcamFrameSource(FrameSource):
                 continue
 
             ret, image = self._cap.read()
-            now = time.time()
+            now = time.monotonic()
             if not ret or image is None:
                 self._consecutive_failures += 1
                 if self._consecutive_failures >= 15:
@@ -170,37 +224,65 @@ class WebcamFrameSource(FrameSource):
             with self._lock:
                 self._latest_image = image
                 self._latest_timestamp = now
+                self._latest_capture_elapsed = now - self._started_at
+                self._latest_capture_seq = self._capture_seq + 1
+                self._capture_seq += 1
 
     def read(self) -> Optional[Frame]:
-        if self._cap is None and self._latest_image is None:
-            return None
         with self._lock:
-            image = self._latest_image
-            if image is not None:
-                image = image.copy()
+            if (
+                self._latest_image is None
+                or self._latest_capture_seq <= self._last_delivered_seq
+            ):
+                return None
+            if self._latest_capture_seq > self._last_delivered_seq + 1:
+                self._dropped_frames += (
+                    self._latest_capture_seq - self._last_delivered_seq - 1
+                )
+            self._last_delivered_seq = self._latest_capture_seq
+            image = self._latest_image.copy()
+            captured_at = self._latest_capture_elapsed
+            captured_monotonic = self._latest_timestamp
+        # A dropped or disconnected camera must not replay its last image.
         if image is None:
             return None
-        now = time.time()
+        if (
+            captured_monotonic > 0.0
+            and time.monotonic() - captured_monotonic > self.STALL_AFTER_S
+        ):
+            return None
         frame = Frame(
             image=image,
             index=self._index,
-            timestamp=now - self._started_at,
+            timestamp=captured_at,
             source=self.name,
+            captured_at=captured_monotonic,
         )
         self._index += 1
         return frame
 
     def close(self) -> None:
         self._stop_event.set()
-        if self._thread is not None:
-            self._thread.join(timeout=1.0)
-            self._thread = None
+        thread = self._thread
+        if thread is not None:
+            thread.join(timeout=0.5)
         if self._cap is not None:
             try:
                 self._cap.release()
             except Exception:
                 pass
             self._cap = None
+        if thread is not None:
+            thread.join(timeout=1.0)
+            if thread.is_alive():
+                logger.error(
+                    f"Webcam | capture thread for {self.name} did not stop; "
+                    "a new capture thread will not be started"
+                )
+            else:
+                self._thread = None
         with self._lock:
             self._latest_image = None
             self._latest_timestamp = 0.0
+            self._latest_capture_elapsed = 0.0
+            self._latest_capture_seq = 0

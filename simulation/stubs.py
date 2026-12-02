@@ -26,6 +26,9 @@ from vision.object_detector import BoundingBox, DetectedObject, ObjectDetector
 class TruthDetector(ObjectDetector):
     """Reports the ground-truth objects of the most recently ingested Frame."""
 
+    provenance = "SIMULATED"
+    source_id = "truth"
+
     def __init__(self) -> None:
         self._truth = ()
 
@@ -45,6 +48,9 @@ class TruthDetector(ObjectDetector):
 
 class NullDetector(ObjectDetector):
     """Detects nothing (pipeline smoke runs / frame-source checks)."""
+
+    provenance = "UNAVAILABLE"
+    source_id = "none"
 
     def load_model(self) -> None:
         return None

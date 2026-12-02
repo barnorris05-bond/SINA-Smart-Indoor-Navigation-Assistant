@@ -52,6 +52,9 @@ def resolve_onnx_model(model_name: Union[str, Path, None] = None) -> Optional[st
 class ONNXDetector(ObjectDetector):
     """Real-time object detector using OpenCV DNN and ONNX models."""
 
+    provenance = "MODEL"
+    source_id = "onnx"
+
     def __init__(
         self,
         model_path: Union[str, Path, None] = None,
@@ -134,8 +137,14 @@ class ONNXDetector(ObjectDetector):
             scores = row[4:]
             cls_id = int(np.argmax(scores))
             conf = float(scores[cls_id])
-            if np.isfinite(conf) and conf >= self.conf_threshold:
+            if (
+                np.isfinite(conf)
+                and 0.0 <= conf <= 1.0
+                and conf >= self.conf_threshold
+            ):
                 cx, cy, bw, bh = row[0], row[1], row[2], row[3]
+                if bw <= 0 or bh <= 0:
+                    continue
                 x1 = int((cx - bw / 2.0) * x_scale)
                 y1 = int((cy - bh / 2.0) * y_scale)
                 bw_scaled = int(bw * x_scale)
@@ -178,6 +187,7 @@ class ONNXDetector(ObjectDetector):
                     label=label,
                     confidence=float(confidence),
                     bbox=BoundingBox(x1=x1, y1=y1, x2=x2, y2=y2),
+                    class_id=cid,
                 )
             )
 

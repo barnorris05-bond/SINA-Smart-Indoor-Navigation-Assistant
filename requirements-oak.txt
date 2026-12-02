@@ -1,18 +1,13 @@
-# OAK-D hardware + real detector extras.
+# OAK-D hardware extras only. This does not install an ML runtime.
 #
-# Install these ONLY when you have the physical camera on a USB 3.x port,
-# or when you want YOLO inference on recorded video:
+# Install these for OAK-D integration:
 #
 #     pip install -r requirements-oak.txt
 #
-# Nothing in the offline path imports these modules. The code imports
-# depthai inside OakFrameSource.open() and ultralytics inside
-# YOLODetector.load_model(), so a missing install is a clean one-line
-# error (exit 2), never a crash at import time.
+# The offline path does not import DepthAI. Stereo depth remains unavailable
+# unless the camera's USB 3.x link is confirmed.
 #
-# USB 3.x is mandatory: USB 2.0 is a hard failure for the stereo pipeline,
-# not a degraded mode. See README.md -> Hardware deployment.
--r requirements.txt
+# USB 2.0 keeps RGB operation separate and stereo depth unavailable.
 
+-r requirements.txt
 depthai==3.7.1
-ultralytics>=8.3

@@ -21,6 +21,10 @@ class RunStats:
     detections: int = 0
     announcements: int = 0
     elapsed_s: float = 0.0
+    inference_ms_total: float = 0.0
+    processing_ms_total: float = 0.0
+    timing_samples: int = 0
+    dropped_frames: int = 0
     actions: Counter = field(default_factory=Counter)
     provenance: Counter = field(default_factory=Counter)
 
@@ -28,17 +32,27 @@ class RunStats:
         self.frames += 1
         self.detections += len(result.detections)
         self.announcements += len(result.announcements)
+        if result.inference_ms is not None and result.processing_ms is not None:
+            self.inference_ms_total += result.inference_ms
+            self.processing_ms_total += result.processing_ms
+            self.timing_samples += 1
         self.actions[result.decision.action.name] += 1
         for d in result.detections:
             self.provenance[d.distance_provenance] += 1
 
     def format(self) -> str:
         fps = self.frames / self.elapsed_s if self.elapsed_s > 0 else 0.0
+        latency = (
+            f"inference avg={self.inference_ms_total / self.timing_samples:.1f} ms, "
+            f"pipeline avg={self.processing_ms_total / self.timing_samples:.1f} ms"
+            if self.timing_samples else "inference/pipeline latency=n/a"
+        )
         acts = ", ".join(f"{k}={v}" for k, v in sorted(self.actions.items())) or "-"
         prov = ", ".join(f"{k}={v}" for k, v in sorted(self.provenance.items())) or "-"
         return (f"Run summary: {self.frames} frames in {self.elapsed_s:.2f}s "
                 f"({fps:.1f} fps) | detections={self.detections} | "
                 f"announcements={self.announcements}\n"
+                f"  latency: {latency} | dropped frames={self.dropped_frames}\n"
                 f"  decisions: {acts}\n  distance provenance: {prov}")
 
 
@@ -74,6 +88,9 @@ def run_loop(
         while max_frames is None or stats.frames < max_frames:
             frame = source.read()
             if frame is None:
+                if source.is_live:
+                    time.sleep(0.02)
+                    continue
                 break
             result = pipeline.process(frame)
             stats.add(result)
@@ -83,4 +100,5 @@ def run_loop(
                 break
     finally:
         stats.elapsed_s = time.perf_counter() - started
+        stats.dropped_frames = int(getattr(source, "dropped_frames", 0) or 0)
     return stats

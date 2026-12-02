@@ -37,6 +37,11 @@ class DetectedObject:
     # SIMULATED values are mock data and must never be read as real.
     distance_provenance: str = "UNAVAILABLE"
     distance_source: Optional[str] = None  # provider id, e.g. "mock_scenario"
+    detection_provenance: str = "UNAVAILABLE"
+    detection_source: Optional[str] = None
+    class_id: Optional[int] = None
+    frame_index: Optional[int] = None
+    frame_timestamp: Optional[float] = None
     
     # Motion / approach estimation (Phase 6): stamped by MotionEstimator.
     # motion_provenance is MEASURED only when ALL contributing history
@@ -61,6 +66,9 @@ class DetectedObject:
 
 class ObjectDetector(ABC):
     """Abstract base class for all object detectors."""
+
+    provenance = "UNAVAILABLE"
+    source_id = "unknown"
 
     @abstractmethod
     def load_model(self) -> None:

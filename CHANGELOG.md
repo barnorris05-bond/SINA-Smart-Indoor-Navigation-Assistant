@@ -4,6 +4,90 @@ All notable changes to the Smart Indoor Navigation Assistant (SINA) project will
 
 ---
 
+## Unreleased — Phase 14 source and final software QA (2026-12-02)
+
+### Fixed
+- `--detector auto` no longer selects the tracked, unverified YOLO checkpoint
+  implicitly; live/recorded inputs use the motion heuristic unless an explicit
+  local model path is supplied.
+- Webcam stream labels expose only scheme, host, and port, not URL credentials,
+  paths, or query tokens.
+- Desktop packaging excludes model weight files; separate optional vision
+  dependencies allow recorded-video detection without requiring DepthAI.
+
+### Added
+- Hardware-free Windows CI for the supported Python matrix, frontend/Electron
+  build and tests, and npm dependency audits.
+- Regression coverage for model-selection defaults and webcam URL redaction.
+
+The preserved 0.4.3 r2 binaries are unchanged and do not contain this source
+state. This entry is development history, not a release claim.
+
+---
+
+## - 2026-12-02 (0.4.3 revision 2: OAK-D on hardware, camera loss, honest depth banner)
+
+### Fixed
+- **Stereo no longer loops forever on a USB 2.0 link.** An OAK-D-S2 is attached to this
+  machine and boots, but enumerates as `UsbSpeed.HIGH`; `main.py --provider oak` used to build
+  the stereo branch anyway, then spin on `X_LINK_ERROR` reconnects and device crash dumps until
+  killed (observed: 90 s, exit 124). `camera/usb_link.py` plus a fail-closed pre-flight in
+  `CameraManager._initialize_depth_stream` now refuse the stereo branch unless the link is
+  confirmed `SUPER`/`SUPER_PLUS`. The same command now exits 0 immediately and reports
+  `stereo DEPTH UNAVAILABLE: DEPTH_DISABLED` with `distance provenance: UNAVAILABLE=1`.
+- **A lost webcam stops being served instead of replaying its last frame.** `read()` returned
+  the newest image regardless of age, so a stalled or unplugged camera kept feeding the
+  pipeline identical pixels — and the renderer's staleness check keys on arriving frames, so
+  old perception looked live. After `STALL_AFTER_S = 2.0` the stream ends; a brief interruption
+  is still recovered by the capture thread, with exactly one capture thread (tested).
+- **The startup banner no longer overstates depth provenance.** `--provider monocular` printed
+  "MEASURED stereo"; it now prints ESTIMATED, and an OAK run without flowing depth prints
+  `stereo DEPTH UNAVAILABLE: <status>`. MEASURED appears only when depth is actually available.
+
+### Verified
+- OAK-D-S2 (`184430102190ED0F00`, RVC2, IMX214 + 2× OV7251) detected and booted with DepthAI
+  3.7.1; the project diagnostic fails its USB 3.x gate, so **depth remains unvalidated** and no
+  measurement is claimed.
+- Native HUD visually reviewed from a live screen capture: dark liquid-glass pill over a real
+  application window, no opaque/white rectangle, no clipping, transparent to the rounded edge.
+- Rebuilt `0.4.3-final-candidate-2026-12-02-r2`: installer 186,744,498 B
+  `5CA20FEE…727CF5C13`, portable 168,443,160 B `29F120A4…B8143E28`; previous candidates archived.
+- 785 pytest + 16 subtests, 383 unittest, compileall, typecheck, security 5/5, geometry 9/9,
+  simulator 3/3, backend 3/3, npm audits 0/0, packaged smoke on original, relocated and
+  installed builds. DPI tested at 125% only; multi-monitor and the interactive wizard remain
+  untested; binaries remain unsigned.
+
+---
+
+## - 2026-12-02 (0.4.3 final hardware, overlay and security acceptance)
+
+### Fixed
+- **Webcam frames are now timestamped when captured, not when read**: the capture thread holds a
+  single latest frame, so a stalled camera kept serving the same image while `read()` stamped it
+  with the current time. That made a frozen feed look fresh and advanced the pipeline clock
+  (`SinaPipeline.process` calls `clock.set(frame.timestamp)`) with no new pixels. `Frame.timestamp`
+  now comes from the capture thread, and 60 reads of a live camera yield only the frames actually
+  captured (39 distinct timestamps in the acceptance run). Two regression tests added.
+- **IPC sender rejection is now independently tested**: the guard moved out of `main.ts` into
+  `isTrustedIpcSender()` (`frontend/electron/securityPolicy.ts`), which throws for a foreign
+  `WebContents`, a subframe, a navigated frame, a destroyed window, a missing baseline or a
+  malformed frame. Security tests went from 3 to 5; behaviour is unchanged.
+
+### Verified
+- Physical webcam: ASUS FHD, index 0, 640×480 at 31.31 fps, clean release, no thread or handle
+  leak; `main.py --webcam 0 --provider mock --max-frames 30` exited 0 with SIMULATED distances.
+- Native overlay: frameless, layered, topmost, transparent, no focus theft, settles to 300×65 px
+  (240×52 DIP at 125%), transparent root, no horizontal overflow, zero orphan processes.
+- Packaged security negatives: inline and remote scripts blocked by CSP, untrusted navigation
+  blocked, `window.open` denied, preload exposes no generic IPC.
+- Installer (silent, spaced path), portable (original and relocated) and uninstall all pass;
+  user data preserved.
+- 776 pytest + 16 subtests, 379 unittest, compileall, typecheck, build, npm audits 0/0.
+- OAK-D remains blocked (no device); no code-signing certificate is present, so the binaries are
+  still unsigned. See `docs/SINA_0.4.3_FINAL_HARDWARE_AND_RELEASE_ACCEPTANCE.md`.
+
+---
+
 ## - 2026-12-01 (Renderer build restored for hosted deployments)
 
 ### Fixed
