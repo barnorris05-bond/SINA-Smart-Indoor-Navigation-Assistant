@@ -40,11 +40,13 @@ For manual step-by-step setup, see [commands.txt](commands.txt).
 
 ### Developer setup
 
-On Windows, install Python 3.10+ and Node.js 22.12+; create the Python
-environment and install test/runtime dependencies:
+On Windows, install Python 3.10+ and Node.js 22.12+. CI runs the suite on
+**Python 3.10 and 3.13** (`pyproject.toml` declares `>=3.10`), so either works;
+3.13 is the day-to-day interpreter. Create the environment and install
+test/runtime dependencies:
 
 ```powershell
-py -3.13 -m venv .venv
+py -3.13 -m venv .venv      # or: py -3.10 -m venv .venv
 .\.venv\Scripts\Activate.ps1
 python -m pip install -r requirements-dev.txt
 Push-Location frontend
@@ -446,6 +448,33 @@ The suite also asserts that a headless offline run imports **no** `cv2`,
 `depthai`, `ultralytics`, `torch` or `pyttsx3` (see
 `tests/test_cli.py::TestLazyImports`).
 
+### Continuous integration (`.github/workflows/ci.yml`)
+
+| Job | What runs |
+|---|---|
+| `python (3.10)` / `python (3.13)` | `pip install -r requirements-dev.txt`, `pytest`, `unittest discover`, `compileall` |
+| `frontend` | `npm ci`, both `npm audit` runs, `npm run build`, the six Node test scripts |
+
+- Triggered on **push** (branch tip as pushed) and **pull_request** (the merge
+  commit GitHub synthesises against `main`). Both are intentional; a
+  `concurrency` group cancels superseded runs instead of removing coverage.
+- The Python jobs install only `requirements-dev.txt` — no `depthai`,
+  `ultralytics`, `torch`, camera, weights or network access. Hardware probes
+  stay isolated under `tests/hardware/` and are never collected.
+- A failing run uploads `pytest-<version>.xml` as an artifact.
+- Reproduce a job exactly:
+
+  ```powershell
+  python -m pip install -r requirements-dev.txt
+  python -m pytest -q
+  python -m unittest discover -s tests -t .
+  python -m compileall -q app audio camera config depth evaluation gui navigation simulation utils vision main.py run_sina_notch.py
+  ```
+
+  A clone is the honest equivalent of a CI checkout: it has none of your
+  ignored files. Model weights (`*.pt`, `*.onnx`) are never tracked, so
+  path-resolution tests must pass with **no** weights present.
+
 ---
 
 ## Hardware deployment (OAK-D)
@@ -608,9 +637,17 @@ vision/        detectors, tracker, fusion, motion, drawing
   pill was visually reviewed over a real application window (dark glass, no
   opaque rectangle, no clipping). Multi-monitor, other scalings, the expanded
   panels and the interactive installer wizard were not reviewed.
-- **Phase 14 renderer source is newer than the preserved r2 binaries.** The
-  native overlay's earlier acceptance does not prove that these source changes
-  are in the packaged artifacts.
+- **Phase 14 source is packaged separately from the frozen r2 binaries.** A
+  `0.4.4-dev.0` development build now exists in the gitignored
+  `frontend/release/development/` output (`npm run dist`): renderer, Electron
+  bundles and embedded runtime. Its unpacked build (`win-unpacked/SINA.exe`)
+  passed the packaged smoke checks (preload bridge, secure defaults, CSP,
+  blocked navigation, healthy engine, authenticated SIMULATED telemetry,
+  restart, shutdown, no orphans). The **portable** exe launches and serves the
+  renderer, but the smoke harness's 60 s CDP attach window is shorter than the
+  first-run self-extraction of the 168 MB SFX, so the portable was verified by
+  hand rather than end-to-end. Neither artifact is signed, published or a
+  replacement for `release/0.4.3/`, which keeps its own 0.4.3 content.
 - **YOLO inference and TTS were exercised only through fakes** in this
   environment; `ultralytics`/`pyttsx3` are not installed in the offline venv.
 - **Thresholds are not safety-calibrated.** They are development values, and

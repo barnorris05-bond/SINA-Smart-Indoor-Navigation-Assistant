@@ -221,6 +221,7 @@ class TestProviderFactory(unittest.TestCase):
 
 class TestWeightsResolution(unittest.TestCase):
     def test_default_resolves_against_project_root_not_cwd(self):
+        """Holds whether or not the weights file is present (CI ships none)."""
         old = os.getcwd()
         with tempfile.TemporaryDirectory() as d:
             os.chdir(d)
@@ -242,7 +243,26 @@ class TestWeightsResolution(unittest.TestCase):
             self.assertEqual(Path(resolve_weights("_probe_weights.pt")), probe.resolve())
         finally:
             probe.unlink()
-        self.assertEqual(resolve_weights("missing_model.pt"), "missing_model.pt")
+        # A missing relative name is still anchored at the project root, never
+        # at the cwd - see test_missing_weights_never_resolve_against_cwd.
+        self.assertEqual(Path(resolve_weights("missing_model.pt")),
+                         PROJECT_ROOT / "missing_model.pt")
+
+    def test_missing_weights_never_resolve_against_cwd(self):
+        """A checkout without weights (CI) must behave like a developer tree."""
+        name = "definitely-absent-weights.pt"
+        old = os.getcwd()
+        with tempfile.TemporaryDirectory() as d:
+            os.chdir(d)
+            try:
+                got = resolve_weights(name)
+                default = resolve_weights()
+            finally:
+                os.chdir(old)
+        self.assertTrue(Path(got).is_absolute(), got)
+        self.assertEqual(Path(got), PROJECT_ROOT / name)
+        self.assertEqual(Path(default), PROJECT_ROOT / "yolo11n.pt")
+        self.assertNotIn(d, str(got))
 
     def test_yolo_missing_weights_fail_without_automatic_download(self):
         from vision.yolo_detector import YOLODetector

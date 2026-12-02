@@ -26,28 +26,40 @@ def resolve_weights(weights: Union[str, Path, None] = None) -> str:
     Locate YOLO weights independent of the current working directory.
 
     Search order:
-      1. an absolute path that exists
+      1. an absolute path (returned as given, even when missing)
       2. <project root>/<weights>
       3. <project root>/models/<file name>
       4. an existing path relative to the cwd (explicit user choice)
-    If nothing exists the bare name is returned. The detector refuses to
-    pass a missing path to Ultralytics, which otherwise may download weights.
+
+    When nothing exists, a relative name is still anchored at the project
+    root, so the result never depends on the cwd. This matters for a clean
+    checkout, which ships no weights at all: resolving to the bare name there
+    made the path cwd-relative again, which is the exact bug this function
+    exists to prevent. The detector refuses to pass a missing path to
+    Ultralytics, which otherwise may download weights.
     """
     candidate = Path(weights) if weights else Path(DEFAULT_WEIGHTS)
     if candidate.is_absolute():
-        if candidate.exists():
-            return str(candidate)
-    else:
-        for path in (PROJECT_ROOT / candidate,
-                     PROJECT_ROOT / "models" / candidate.name,
-                     candidate):
-            if path.exists():
-                return str(path.resolve())
+        if not candidate.exists():
+            logger.warning(
+                f"YOLO weights not found locally: {candidate}; model "
+                f"initialization requires a local file."
+            )
+        return str(candidate)
+
+    root_candidate = PROJECT_ROOT / candidate
+    models_candidate = PROJECT_ROOT / "models" / candidate.name
+    for path in (root_candidate, models_candidate):
+        if path.exists():
+            return str(path.resolve())
+    if candidate.exists():                 # explicit path relative to the cwd
+        return str(candidate.resolve())
+
     logger.warning(
         f"YOLO weights not found locally: {candidate} (searched project root "
         f"{PROJECT_ROOT} and models/); model initialization requires a local file."
     )
-    return str(candidate)
+    return str(root_candidate)
 
 
 class YOLODetector(ObjectDetector):
