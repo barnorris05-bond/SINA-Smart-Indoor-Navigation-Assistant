@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useNotchState } from './hooks/useNotchState';
 import { useReducedMotion } from './hooks/useReducedMotion';
 import { useBackendTelemetry } from './hooks/useBackendTelemetry';
+import { useCameraStatus } from './hooks/useCameraStatus';
 import { useAlertWaveform } from './hooks/useAlertWaveform';
 import { useWakeLock } from './hooks/useWakeLock';
 import { useSpatialAudio } from './hooks/useSpatialAudio';
@@ -37,6 +38,8 @@ export const App: React.FC = () => {
     mode, frame, provenance, alerts, controls, setControl, frameAgeMs,
     isExternalSource, simulatorProfile, setSimulatorProfile,
   } = useBackendTelemetry();
+  // Camera subsystem state reported by the engine's IPC bridge.
+  const { camera, retry: retryCamera } = useCameraStatus();
   const decision = frame?.decision ?? null;
   const primaryObstacle = frame?.obstacles?.[0];
   const primaryRegion = primaryObstacle?.region ?? 'CENTER';
@@ -263,6 +266,7 @@ export const App: React.FC = () => {
         provenance={provenance}
         linkMode={mode}
         muted={controls.audio_muted}
+        camera={camera}
       />
       {isExpanded && (
         <>
@@ -281,6 +285,8 @@ export const App: React.FC = () => {
             isExternalSource={isExternalSource}
             sourceLabel={frame?.source_label}
             statusMessage={statusMessage}
+            camera={camera}
+            onRetryCamera={retryCamera}
           />
           <div style={{ padding: '0 18px 14px 18px' }}>
             <StateIndicator

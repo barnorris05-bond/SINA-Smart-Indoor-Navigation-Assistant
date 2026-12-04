@@ -6,6 +6,9 @@ import { VoiceOrb } from './VoiceOrb';
 import { Waveform } from './Waveform';
 import { ContextSelection } from './ContextSelection';
 import { DecisionPill, ProvenanceBadge } from './StateIndicator';
+import { CameraStatusIndicator } from './CameraStatusIndicator';
+import { CameraPermissionBanner } from './CameraPermissionBanner';
+import type { CameraState } from '../types/camera';
 
 interface Props {
   state: NotchState;
@@ -22,6 +25,8 @@ interface Props {
   isExternalSource: boolean;
   sourceLabel?: string | null;
   statusMessage?: string;
+  camera?: CameraState | null;
+  onRetryCamera?: () => void;
 }
 
 const REGIONS: Region[] = ['LEFT', 'CENTER', 'RIGHT'];
@@ -40,7 +45,7 @@ const fmtTime = (ts: number) =>
 export const ExpandedPanel: React.FC<Props> = ({
   state, frame, provenance, controls, onControlChange, live, alerts,
   speaking, waveform, volume, reducedMotion, isExternalSource, sourceLabel,
-  statusMessage = 'Waiting for telemetry...',
+  statusMessage = 'Waiting for telemetry...', camera, onRetryCamera,
 }) => {
   const obstacles: Obstacle[] = frame?.obstacles ?? [];
   const nearestByRegion = (r: Region): number | null => {
@@ -64,6 +69,12 @@ export const ExpandedPanel: React.FC<Props> = ({
 
   return (
     <div className="expanded-content-wrapper sina-panel">
+      {camera && (
+        <div className="camera-hud-row">
+          <CameraStatusIndicator camera={camera} />
+        </div>
+      )}
+      {camera && <CameraPermissionBanner camera={camera} onRetry={onRetryCamera} />}
       <div className="orb-row">
         <div className="voice-orb-container">
           <VoiceOrb state={state} volume={volume} isAudioReactive={speaking} reducedMotion={reducedMotion} />

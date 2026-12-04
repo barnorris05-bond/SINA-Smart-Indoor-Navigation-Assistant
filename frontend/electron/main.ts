@@ -344,6 +344,23 @@ ipcMain.handle('notch:open-url', async (event, rawUrl: unknown) => {
   }
 });
 
+// Windows camera privacy page. The destination is a fixed constant, never a
+// renderer-supplied URL, so this cannot launch arbitrary protocols or apps.
+const WINDOWS_CAMERA_SETTINGS_URI = 'ms-settings:privacy-webcam';
+
+ipcMain.handle('notch:open-camera-settings', async (event) => {
+  assertTrustedIpcSender(event);
+  if (process.platform !== 'win32') {
+    return { success: false, error: 'Windows camera settings are only available on Windows.' };
+  }
+  try {
+    await shell.openExternal(WINDOWS_CAMERA_SETTINGS_URI);
+    return { success: true };
+  } catch (err) {
+    return { success: false, error: err instanceof Error ? err.message : 'Unable to open Settings' };
+  }
+});
+
 // Engine Supervisor IPC Handlers
 ipcMain.handle('engine:get-status', (event) => {
   assertTrustedIpcSender(event);
@@ -412,6 +429,36 @@ function revalidatePlacement() {
 app.whenReady().then(() => {
   session.defaultSession.setPermissionRequestHandler((_webContents, _permission, callback) => callback(false));
   session.defaultSession.setPermissionCheckHandler(() => false);
+
+  // Document CSP for the app's own pages only. The only permitted network
+  // peers are the two loopback bridges (telemetry 8765, camera IPC 8766);
+  // every other directive keeps the original locked-down policy, including the
+  // object/frame/base/form restrictions that must not be dropped.
+  session.defaultSession.webRequest.onHeadersReceived((details, callback) => {
+    if (details.resourceType !== 'mainFrame') {
+      callback({});
+      return;
+    }
+    const csp = [
+      "default-src 'self'",
+      "script-src 'self'",
+      "style-src 'self' 'unsafe-inline'",
+      "img-src 'self' data: blob:",
+      "connect-src 'self' ws://127.0.0.1:8765 ws://127.0.0.1:8766 http://127.0.0.1:8765 http://127.0.0.1:8766",
+      "font-src 'self' data:",
+      "media-src 'self' blob:",
+      "object-src 'none'",
+      "frame-src 'none'",
+      "base-uri 'self'",
+      "form-action 'self'",
+    ].join('; ');
+    callback({
+      responseHeaders: {
+        ...details.responseHeaders,
+        'Content-Security-Policy': [csp],
+      },
+    });
+  });
   createMainWindow();
 
   // Forward engine status changes to renderer window

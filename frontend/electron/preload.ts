@@ -44,6 +44,9 @@ const electronAPI: ElectronAPI = {
   openUrl: (url: string) => {
     return ipcRenderer.invoke('notch:open-url', url);
   },
+  openCameraSettings: () => {
+    return ipcRenderer.invoke('notch:open-camera-settings');
+  },
   engine: {
     getStatus: () => ipcRenderer.invoke('engine:get-status'),
     start: () => ipcRenderer.invoke('engine:start'),

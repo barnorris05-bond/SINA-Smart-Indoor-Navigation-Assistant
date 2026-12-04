@@ -1,0 +1,166 @@
+/**
+ * frontend/src/hooks/useCameraStatus.ts
+ *
+ * Subscribes to the camera bridge WebSocket (/ws/status on port 8766) and
+ * exposes the current CameraState. Reconnects automatically on disconnect
+ * using the same exponential-backoff pattern as useBackendTelemetry.
+ *
+ * Honesty rules:
+ *  - A status is only "live" while messages keep arriving. If the bridge goes
+ *    quiet for STALE_AFTER_MS the state is marked offline instead of leaving a
+ *    stale CONNECTED badge on screen.
+ *  - Exactly one WebSocket subscription exists per mounted hook: the effect
+ *    owns the socket and the retry timer, and cleanup closes both.
+ */
+
+import { useCallback, useEffect, useRef, useState } from 'react';
+import type { CameraState } from '../types/camera';
+
+const CAMERA_HTTP_URL = 'http://127.0.0.1:8766';
+const CAMERA_WS_URL = 'ws://127.0.0.1:8766/ws/status';
+const RETRY_BASE_MS = 1000;
+const RETRY_MAX_MS = 16000;
+const RETRY_JITTER_MS = 400;
+/** No status message for this long means the bridge is gone, not the camera. */
+const STALE_AFTER_MS = 4000;
+
+const DEFAULT_STATE: CameraState = {
+  status: 'DISCONNECTED',
+  backend: 'none',
+  depthStatus: 'DEPTH_DISABLED',
+  retryCount: 0,
+  lastError: null,
+  errorCode: null,
+  errorHint: null,
+  fpsCapture: null,
+  availableDevices: [],
+  backendName: null,
+  resolution: null,
+  negotiatedFps: null,
+  bridgeOnline: false,
+};
+
+function mapRawStatus(raw: Record<string, unknown>): CameraState {
+  return {
+    status: (raw.status as CameraState['status']) ?? 'DISCONNECTED',
+    backend: (raw.backend as CameraState['backend']) ?? 'none',
+    depthStatus: (raw.depth_status as CameraState['depthStatus']) ?? 'DEPTH_DISABLED',
+    retryCount: typeof raw.retry_count === 'number' ? raw.retry_count : 0,
+    lastError: typeof raw.last_error === 'string' ? raw.last_error : null,
+    errorCode: typeof raw.error_code === 'string' ? raw.error_code : null,
+    errorHint: typeof raw.error_hint === 'string' ? raw.error_hint : null,
+    fpsCapture: typeof raw.fps_capture === 'number' ? raw.fps_capture : null,
+    availableDevices: Array.isArray(raw.available_devices)
+      ? (raw.available_devices as number[])
+      : [],
+    backendName: typeof raw.backend_name === 'string' ? raw.backend_name : null,
+    resolution:
+      Array.isArray(raw.resolution) && raw.resolution.length === 2
+        ? (raw.resolution as [number, number])
+        : null,
+    negotiatedFps:
+      typeof raw.negotiated_fps === 'number' ? raw.negotiated_fps : null,
+    bridgeOnline: true,
+  };
+}
+
+export interface CameraStatusHandle {
+  camera: CameraState;
+  /** Ask the engine to reset (stop, rediscover, start) the camera. */
+  retry: () => void;
+}
+
+export function useCameraStatus(): CameraStatusHandle {
+  const [state, setState] = useState<CameraState>(DEFAULT_STATE);
+  const retryDelay = useRef(RETRY_BASE_MS);
+  const wsRef = useRef<WebSocket | null>(null);
+  const retryTimer = useRef<number | null>(null);
+  const cancelled = useRef(false);
+  const lastMessageAt = useRef(0);
+
+  useEffect(() => {
+    cancelled.current = false;
+
+    function connect() {
+      if (cancelled.current) return;
+
+      const ws = new WebSocket(CAMERA_WS_URL);
+      wsRef.current = ws;
+
+      ws.onmessage = (event) => {
+        try {
+          const raw = JSON.parse(event.data as string) as Record<string, unknown>;
+          lastMessageAt.current = Date.now();
+          setState(mapRawStatus(raw));
+          retryDelay.current = RETRY_BASE_MS;
+        } catch {
+          // Ignore malformed messages
+        }
+      };
+
+      ws.onclose = () => {
+        if (cancelled.current) return;
+        wsRef.current = null;
+        lastMessageAt.current = 0;
+        setState((prev) =>
+          prev.bridgeOnline
+            ? { ...DEFAULT_STATE, lastError: 'Camera bridge offline' }
+            : prev,
+        );
+        const jitter = Math.random() * RETRY_JITTER_MS;
+        retryTimer.current = window.setTimeout(() => {
+          retryDelay.current = Math.min(retryDelay.current * 2, RETRY_MAX_MS);
+          connect();
+        }, retryDelay.current + jitter);
+      };
+
+      ws.onerror = () => {
+        // onerror always precedes onclose; let onclose drive reconnect
+        ws.close();
+      };
+    }
+
+    connect();
+
+    // A bridge that stops sending (process frozen, half-open socket) must not
+    // keep advertising a live camera.
+    const staleCheck = window.setInterval(() => {
+      if (lastMessageAt.current === 0) return;
+      if (Date.now() - lastMessageAt.current <= STALE_AFTER_MS) return;
+      lastMessageAt.current = 0;
+      setState((prev) =>
+        prev.bridgeOnline
+          ? { ...DEFAULT_STATE, lastError: 'Camera status stopped updating' }
+          : prev,
+      );
+    }, 1000);
+
+    return () => {
+      cancelled.current = true;
+      window.clearInterval(staleCheck);
+      if (retryTimer.current !== null) {
+        clearTimeout(retryTimer.current);
+        retryTimer.current = null;
+      }
+      if (wsRef.current) {
+        wsRef.current.close();
+        wsRef.current = null;
+      }
+    };
+  }, []);
+
+  const retry = useCallback(() => {
+    // The reset runs in the engine; the next status message reports the result.
+    fetch(`${CAMERA_HTTP_URL}/camera/reset`, { method: 'POST' }).catch(() => {
+      setState((prev) => ({
+        ...prev,
+        bridgeOnline: false,
+        lastError: 'Camera bridge offline',
+      }));
+    });
+  }, []);
+
+  return { camera: state, retry };
+}
+
+export default useCameraStatus;

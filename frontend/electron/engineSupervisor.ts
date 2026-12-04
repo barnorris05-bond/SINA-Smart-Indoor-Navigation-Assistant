@@ -283,6 +283,11 @@ export class EngineSupervisor {
     // camera forever.
     args.push('--parent-pid', String(process.pid));
     args.push('--headless');
+    // The HUD reads camera state from the engine's loopback camera IPC bridge
+    // (127.0.0.1:8766, separate from telemetry on 8765). It runs for every
+    // source: a synthetic run reports SIMULATED, which is how the HUD knows no
+    // camera is expected instead of showing a false "bridge offline" alarm.
+    args.push('--ipc-port', '8766');
 
     if (config.inputSource === 'webcam') {
       args.push('--webcam', config.webcamIndex || '0');
