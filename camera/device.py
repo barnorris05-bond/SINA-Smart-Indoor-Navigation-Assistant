@@ -294,6 +294,108 @@ class ImageDirSource(FrameSource):
         return None
 
 
+# ==========================================================
+# Live camera through CameraSubsystem (OAK-D or USB webcam)
+# ==========================================================
+
+class CameraSubsystemSource(FrameSource):
+    """
+    Live RGB from CameraSubsystem, which picks OAK-D or a USB webcam.
+
+    This is the source the application uses for `--camera` and for a numeric
+    `--webcam INDEX`, so the selected backend, its status, its depth provider
+    and the IPC bridge all describe the same camera object.
+
+    A frame is returned only when the camera produced a LIVE frame in this
+    read. While disconnected or stalled the source yields None, which the
+    runner treats as "no frame yet" for a live source (sleep, retry) instead
+    of feeding a frozen image to perception.
+    """
+
+    def __init__(self, mode=None, device_index: int = 0, subsystem=None,
+                 strict: bool = False) -> None:
+        from config.camera import CameraMode  # noqa: PLC0415
+        self._mode = mode if mode is not None else CameraMode.AUTO
+        self._device_index = int(device_index)
+        self._strict = bool(strict)
+        self._camera = subsystem
+        self._index = 0
+        self._dropped_frames = 0
+        self._last_seq = 0
+
+    # -- identity -------------------------------------------------------
+
+    @property
+    def name(self) -> str:
+        backend = self._camera.active_backend if self._camera is not None else "none"
+        if backend == "oak":
+            return "oak_live"
+        if backend == "usb":
+            return f"webcam:{self._device_index}"
+        return "camera:none"
+
+    @property
+    def is_live(self) -> bool:
+        return True
+
+    @property
+    def fps(self) -> Optional[float]:
+        if self._camera is None:
+            return None
+        return self._camera.fps_capture
+
+    @property
+    def dropped_frames(self) -> int:
+        return self._dropped_frames
+
+    @property
+    def camera_subsystem(self):
+        """The shared CameraSubsystem (used by the depth factory and bridge)."""
+        return self._camera
+
+    @property
+    def camera_manager(self):
+        """No CameraManager here; the subsystem owns the backend."""
+        return None
+
+    # -- lifecycle ------------------------------------------------------
+
+    def open(self) -> None:
+        if self._camera is None:
+            from camera.subsystem import CameraSubsystem  # noqa: PLC0415
+            self._camera = CameraSubsystem(
+                mode=self._mode,
+                device_index=self._device_index,
+                strict=self._strict,
+            )
+        try:
+            self._camera.start()
+        except Exception as error:
+            raise FrameSourceError(f"camera failed to start: {error}") from error
+        self._index = 0
+
+    def close(self) -> None:
+        if self._camera is not None:
+            self._camera.stop()
+
+    def read(self) -> Optional[Frame]:
+        if self._camera is None:
+            return None
+        image = self._camera.get_rgb_frame()
+        if image is None:
+            return None
+        captured_at = time.monotonic()
+        frame = Frame(
+            image=image,
+            index=self._index,
+            timestamp=time.time(),
+            source=self.name,
+            captured_at=captured_at,
+        )
+        self._index += 1
+        return frame
+
+
 def __getattr__(name: str):
     if name == "WebcamFrameSource":
         from camera.webcam import WebcamFrameSource
