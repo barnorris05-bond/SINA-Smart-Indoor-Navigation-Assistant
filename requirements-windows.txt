@@ -1,0 +1,23 @@
+# requirements-windows.txt
+#
+# Windows-specific dependencies for SINA with USB webcam support.
+# Install with: pip install -r requirements-windows.txt
+#
+# The packaged desktop app ships its own embedded Python runtime and does not
+# need this file. Use it only when running the engine from a source checkout.
+#
+# The camera IPC bridge (ipc/bridge.py) uses the Python standard library only,
+# so no HTTP/WebSocket third-party package is required.
+
+# opencv-python — USB webcam capture (USBCameraProvider)
+opencv-python>=4.10
+
+# numpy — frame buffers (required by the camera subsystem and USB provider)
+numpy>=1.26
+
+# pyttsx3 — Windows SAPI speech (optional; the engine falls back to console
+# audio output when it is unavailable)
+pyttsx3>=2.90
+
+# Note: OAK-D Lite users additionally need:
+#   pip install depthai>=2.24.0
