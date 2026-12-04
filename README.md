@@ -1,8 +1,8 @@
-# SINA — Smart Indoor Navigation Assistant
+﻿# SINA â€” Smart Indoor Navigation Assistant
 
 An offline-first indoor navigation aid for blind and low-vision users. SINA
 watches a camera feed, fuses object detections with depth, decides what the
-user should do over time, and speaks it — while showing an operator exactly
+user should do over time, and speaks it â€” while showing an operator exactly
 how confident that decision is and where its numbers came from.
 
 > **Status: active development; the 0.4.3 r2 candidate is preserved, not current source.**
@@ -21,7 +21,7 @@ how confident that decision is and where its numbers came from.
 The fastest way to run SINA with the floating notch HUD in one command:
 
 ```powershell
-# Windows PowerShell — starts SINA + Electron notch together
+# Windows PowerShell â€” starts SINA + Electron notch together
 python run_sina_notch.py
 ```
 
@@ -63,13 +63,62 @@ inputs access hardware. Optional OAK-D support is installed with
 `requirements-oak.txt`; optional YOLO support uses `requirements-vision.txt`
 and an authorized local model. See [models/README.md](models/README.md).
 
+
 ---
+
+## Windows USB camera support
+
+SINA now supports standard USB webcams on Windows as a first-class input, in
+addition to the OAK-D Lite. The camera subsystem selects the best available
+camera at startup:
+
+| Platform | AUTO mode selects |
+|---|---|
+| Windows | USB webcam (the OAK-D path is unverified on Windows in this release) |
+| Linux / macOS | OAK-D Lite, then USB fallback |
+
+**Install camera dependencies (source checkout only):**
+
+```powershell
+pip install -r requirements-windows.txt
+```
+
+**Run with a USB webcam:**
+
+```powershell
+scripts\start-windows.bat
+```
+
+Or choose the device index explicitly:
+
+```powershell
+python main.py --webcam 1
+```
+
+**Capture backends:** Media Foundation first, DirectShow as fallback. A backend
+is used only if it actually delivers a frame, and the one that did is reported
+in the HUD tooltip and in `/status` (`backend_name`).
+
+**Camera permissions:** SINA captures with Python/OpenCV, so no browser-style
+permission prompt appears. If the camera is blocked, the HUD banner names
+Settings → Privacy & security → Camera and offers a button that opens that page.
+
+**Camera status** is shown in the HUD pill as a colour-coded dot:
+- Green — CONNECTED (USB or OAK-D)
+- Amber — DISCONNECTED
+- Red — ERROR (after 3 failed reconnect attempts)
+
+The HUD's Retry re-opens the camera in the running engine — no restart needed.
+
+The camera bridge runs on 127.0.0.1:8766 (separate from the existing telemetry
+bridge on port 8765). See [docs/camera-setup.md](docs/camera-setup.md) and
+[docs/troubleshooting.md](docs/troubleshooting.md) for full setup and diagnosis.
 
 ## Why this design
 
 Two rules shape the whole codebase:
 
-1. **Never fake a measurement.** Every distance carries a provenance badge —
+1. **Never fake a measurement.** Every distance carries a provenance badge â€”
    `MEASURED`, `SIMULATED`, `UNAVAILABLE` or `STALE`. Mock values are labelled
    as simulated in the logs, the HUD and the JSONL records. A stale reading is
    never reused silently, and "unknown" is never treated as "safe".
@@ -78,8 +127,8 @@ Two rules shape the whole codebase:
    offline path does not import `depthai`, `ultralytics`, or `torch`. Core
    installation includes NumPy, OpenCV, and optional-at-runtime `pyttsx3`.
 
-That is what makes the interesting parts — risk hysteresis, temporal
-stabilization, announcement gating — testable on any laptop.
+That is what makes the interesting parts â€” risk hysteresis, temporal
+stabilization, announcement gating â€” testable on any laptop.
 
 ---
 
@@ -161,7 +210,7 @@ graph LR
 | Tracking | `vision/object_tracker.py` | identity (`track_id`) |
 | Fusion | `vision/distance_fusion.py` | the one place a distance is attached |
 | Motion | `vision/motion_estimator.py` | approaching / receding, closing rate |
-| Risk | `navigation/risk_estimator.py` | **sole** risk classifier (LOW…CRITICAL) |
+| Risk | `navigation/risk_estimator.py` | **sole** risk classifier (LOWâ€¦CRITICAL) |
 | Navigation | `navigation/distance_navigator.py` | distance-band candidate action |
 | Stabilization | `navigation/temporal_navigator.py` | what is *displayed* over time |
 | Speech | `audio/` | whether/when to speak |
@@ -201,10 +250,10 @@ you pass `--camera`, `--webcam`, or `--provider oak`.
 
 | Scenario | Frames | What it exercises | Golden behaviour |
 |---|---|---|---|
-| `approaching_person` | 90 | center-lane escalation | CONTINUE → SLOW_DOWN → STOP |
+| `approaching_person` | 90 | center-lane escalation | CONTINUE â†’ SLOW_DOWN â†’ STOP |
 | `corridor_clear` | 60 | the quiet case | CONTINUE only |
-| `crossing_chair` | 75 | lateral hazard | MOVE_RIGHT → SLOW_DOWN → MOVE_LEFT |
-| `mixed` | 120 | everything, incl. de-escalation | … → STOP → CONTINUE |
+| `crossing_chair` | 75 | lateral hazard | MOVE_RIGHT â†’ SLOW_DOWN â†’ MOVE_LEFT |
+| `mixed` | 120 | everything, incl. de-escalation | â€¦ â†’ STOP â†’ CONTINUE |
 | `static_hazards` | 45 | steady side obstacle | MOVE_RIGHT |
 
 ```bash
@@ -234,21 +283,21 @@ provide a local model explicitly. The synthetic path never loads a model.
 |---|---|---|---|
 | `--provider` | `mock`, `oak`, `monocular` | `mock` | distance source. `mock` = **SIMULATED**; `monocular` = **ESTIMATED**; `oak` = **MEASURED** only while depth is available (requires USB 3.x) |
 | `--scenario` | `NAME` | `mixed` | built-in synthetic scenario |
-| `--replay` | `FILE.json` | — | synthetic scenario loaded from JSON |
-| `--video` | `PATH` | — | video file input (lazy OpenCV) |
-| `--image-dir` | `DIR` | — | directory of images, natural filename order |
+| `--replay` | `FILE.json` | â€” | synthetic scenario loaded from JSON |
+| `--video` | `PATH` | â€” | video file input (lazy OpenCV) |
+| `--image-dir` | `DIR` | â€” | directory of images, natural filename order |
 | `--camera` | flag | off | live OAK-D RGB only; depth still from `--provider` |
 | `--webcam` | `INDEX_OR_URL` | off | live USB webcam index or IP stream URL |
-| `--list-scenarios` | flag | — | print scenarios and exit |
+| `--list-scenarios` | flag | â€” | print scenarios and exit |
 | `--detector` | `auto`, `onnx`, `yolo`, `motion`, `truth`, `none` | `auto` | `auto` = `truth` for synthetic, `motion` otherwise unless explicit local model weights are supplied |
-| `--weights` | `PATH` | — | explicit local model; verify its authorization before use |
+| `--weights` | `PATH` | â€” | explicit local model; verify its authorization before use |
 | `--mock-mode` | `auto`, `scenario`, `bbox`, `depthmap` | `auto` | mock depth strategy; `auto` = `depthmap` for scenarios |
 | `--loop` | flag | off | restart finite sources (combine with `--max-frames`) |
-| `--max-frames` | `N` | — | stop after N frames |
+| `--max-frames` | `N` | â€” | stop after N frames |
 | `--headless` | flag | off | no window; prints decision changes + summary |
 | `--visualize` | flag | on unless headless | live HUD window (`q` / `Esc` quits) |
-| `--export-dir` | `DIR` | — | write HUD-rendered PNGs (`frame_000000.png`, …) |
-| `--record` | `PATH.jsonl` | — | write measurement records + `PATH.events.jsonl` trace |
+| `--export-dir` | `DIR` | â€” | write HUD-rendered PNGs (`frame_000000.png`, â€¦) |
+| `--record` | `PATH.jsonl` | â€” | write measurement records + `PATH.events.jsonl` trace |
 | `--no-audio` | flag | off | log-only announcements (no speech engine) |
 | `--quiet` | flag | off | suppress banner and reports |
 
@@ -278,7 +327,7 @@ Explicit values: `--detector onnx | yolo | motion | truth | none`.
 YOLO requires `--weights` and the optional vision dependencies. The repository
 does not validate the license or provenance of local weights.
 
-- **onnx** runs YOLOv8 / YOLO11 models through OpenCV DNN — no PyTorch, no
+- **onnx** runs YOLOv8 / YOLO11 models through OpenCV DNN â€” no PyTorch, no
   ultralytics. Put weights at `models/yolov8n.onnx` (see `models/README.md`) or
   pass `--weights path/to/model.onnx`. A missing model is a clean CLI error
   (exit 2); it is never a silent empty detection list. Both YOLO output layouts
@@ -303,7 +352,7 @@ cd frontend && npm run electron:dev
 Honesty rules enforced in telemetry:
 
 - the depth badge follows the depth provider, so a real camera with `--provider
-  mock` stays **SIMULATED** — a real frame never promotes fabricated distance to
+  mock` stays **SIMULATED** â€” a real frame never promotes fabricated distance to
   ESTIMATED or MEASURED;
 - depth `coverage` is `0.0` when the provider has no depth image; absent depth is
   never reported as 100% coverage;
@@ -317,7 +366,7 @@ still requires the physical device (see Limitations).
 ## The HUD (`gui/`)
 
 `render_hud(frame, state) -> np.ndarray` is a **pure function**: it copies the
-frame, draws, and returns it. No window, no clock, no pipeline access — so the
+frame, draws, and returns it. No window, no clock, no pipeline access â€” so the
 whole layout is unit-testable headlessly.
 
 | Panel | Shows |
@@ -335,7 +384,7 @@ layout can be reviewed without a display server.
 
 ## The notch HUD frontend (`frontend/`, optional)
 
-`frontend/` is an Electron + React + TypeScript floating "dynamic notch" — a
+`frontend/` is an Electron + React + TypeScript floating "dynamic notch" â€” a
 second HUD beside the OpenCV window, same run, same numbers, styled as a
 phone-style pill that expands on a hazard. It is optional: nothing starts
 unless you start it.
@@ -362,7 +411,7 @@ pipeline thread at the start of the next frame:
 |---|---|
 | `scenario` | swaps the playing synthetic scenario (`SyntheticSource.switch_to` keeps timestamps monotonic) |
 | `audio_muted` | gates future announcements (`AudioManager.enabled`) until unmuted |
-| `depth_provider` | not switchable mid-run — logged and ignored; the frame keeps reporting the real provider |
+| `depth_provider` | not switchable mid-run â€” logged and ignored; the frame keeps reporting the real provider |
 
 The flag refuses `--replay`, `--video`, `--image-dir` and `--camera`: the frame
 contract is defined in terms of the five built-in scenarios.
@@ -395,7 +444,7 @@ The measurements file and the events file are separate on purpose:
 `analyze` parses a records file strictly, so a single event line in it would
 reject the dataset.
 
-`replay --input … --scenario …` asserts **determinism**: the recorded trace
+`replay --input â€¦ --scenario â€¦` asserts **determinism**: the recorded trace
 and a fresh run of the same scenario must agree frame by frame on frame id,
 action and reason. `MATCH` exits 0, `MISMATCH` exits 1 with the first
 divergence. See [`docs/evaluation.md`](docs/evaluation.md) for the metric
@@ -407,14 +456,14 @@ definitions.
 
 `calibration/` treats a "measurement" as a **contract**, not a number:
 
-- **`MEASURED`** — produced by real stereo hardware.
-- **`SIMULATED`** — produced by a mock provider; never a physical claim.
-- **`UNAVAILABLE`** — no value this frame. Never substituted with 0 or a guess.
-- **`STALE`** — hardware went quiet; the old value is not reused silently.
+- **`MEASURED`** â€” produced by real stereo hardware.
+- **`SIMULATED`** â€” produced by a mock provider; never a physical claim.
+- **`UNAVAILABLE`** â€” no value this frame. Never substituted with 0 or a guess.
+- **`STALE`** â€” hardware went quiet; the old value is not reused silently.
 
 `calibration/contract.py` issues VALID / STALE / UNAVAILABLE / INVALID
 verdicts, gates fit eligibility on independent ground truth, and separates
-"invalid audit state" (a protocol problem — reject the dataset) from
+"invalid audit state" (a protocol problem â€” reject the dataset) from
 "invalid for fit" (reported, never silently dropped). `MeasurementRecord`
 keeps `ground_truth_distance_m=None` until a human supplies truth; it is
 never invented.
@@ -458,7 +507,7 @@ The suite also asserts that a headless offline run imports **no** `cv2`,
 - Triggered on **push** (branch tip as pushed) and **pull_request** (the merge
   commit GitHub synthesises against `main`). Both are intentional; a
   `concurrency` group cancels superseded runs instead of removing coverage.
-- The Python jobs install only `requirements-dev.txt` — no `depthai`,
+- The Python jobs install only `requirements-dev.txt` â€” no `depthai`,
   `ultralytics`, `torch`, camera, weights or network access. Hardware probes
   stay isolated under `tests/hardware/` and are never collected.
 - A failing run uploads `pytest-<version>.xml` as an artifact.
@@ -484,7 +533,7 @@ USB 2.0 (`UsbSpeed.HIGH`). Stereo initialization is refused unless USB 3.x is
 confirmed; RGB operation remains separate.
 
 1. **USB 3.x is mandatory.** USB 2.0 is treated as a hard failure in the
-   bring-up diagnostics — not a degraded mode. Use a USB 3 cable and a USB 3
+   bring-up diagnostics â€” not a degraded mode. Use a USB 3 cable and a USB 3
    port; hubs are a common cause of `X_LINK_DEVICE_NOT_FOUND`.
 2. Install the OAK-D hardware dependency:
 
@@ -541,9 +590,9 @@ artifact hashes, test results, and remaining limitations.
 
 The historical 0.3.0 build produced:
 
-- `SINA Setup 0.3.0.exe` — NSIS installer
-- `SINA 0.3.0.exe` — portable build
-- `win-unpacked/SINA.exe` — unpacked application
+- `SINA Setup 0.3.0.exe` â€” NSIS installer
+- `SINA 0.3.0.exe` â€” portable build
+- `win-unpacked/SINA.exe` â€” unpacked application
 
 ```bash
 cd frontend
@@ -624,12 +673,12 @@ vision/        detectors, tracker, fusion, motion, drawing
 ## Limitations
 
 - **OAK-D stereo depth not validated on hardware.** An OAK-D-S2
-  (`184430102190ED0F00`, RVC2, IMX214 + 2× OV7251) is attached and boots, but it
+  (`184430102190ED0F00`, RVC2, IMX214 + 2Ã— OV7251) is attached and boots, but it
   enumerates as `UsbSpeed.HIGH` (USB 2.0) and USB 3.x is mandatory for stereo.
   The camera manager now refuses to build the stereo branch on an unconfirmed
   link and reports depth UNAVAILABLE (before, DepthAI dropped the XLink
   connection and reconnected in a loop until the run was killed). The USB
-  webcam path was exercised in the current Python source: ASUS FHD, 640×480
+  webcam path was exercised in the current Python source: ASUS FHD, 640Ã—480
   at ~31 fps, clean release, no frames persisted. That does not validate the
   preserved 0.4.3 r2 packaged binaries against the newer Phase 14 source.
 - **Overlay accepted on one display only.** Transparency, frameless/topmost
@@ -657,4 +706,4 @@ vision/        detectors, tracker, fusion, motion, drawing
 
 ## License
 
-MIT © 2026 Norris Richard Bar — see [`LICENSE`](LICENSE).
+MIT Â© 2026 Norris Richard Bar â€” see [`LICENSE`](LICENSE).
