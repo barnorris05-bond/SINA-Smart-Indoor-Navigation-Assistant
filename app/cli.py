@@ -28,7 +28,8 @@ from app.display import (Display, ImageExportDisplay, NullDisplay)
 from app.pipeline import FrameClock, SinaPipeline
 from app.runner import ChangeReporter, run_loop
 from audio.audio_manager import build_audio_manager
-from camera.device import (FrameSource, FrameSourceError, ImageDirSource,
+from camera.device import (CameraSubsystemSource, FrameSource,
+                           FrameSourceError, ImageDirSource,
                            OakFrameSource, VideoFileSource)
 from depth.provider_factory import MOCK_MODES, PROVIDER_KINDS, build_provider
 from simulation.scenarios import (DEFAULT_SCENARIO, Scenario, ScenarioError,
@@ -58,6 +59,7 @@ class RunPlan:
     telemetry_port: int = 0      # 0 = notch-HUD telemetry off
     telemetry_host: str = "127.0.0.1"
     telemetry_token: Optional[str] = None
+    ipc_port: int = 8766         # camera IPC bridge port (0 = off)
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -124,6 +126,9 @@ def build_parser() -> argparse.ArgumentParser:
     o.add_argument("--telemetry-token", default=None, metavar="TOKEN",
                    help="bearer token required for telemetry stream and controls "
                         "(or set SINA_BRIDGE_TOKEN env var)")
+    o.add_argument("--ipc-port", type=int, metavar="PORT", default=8766,
+                   help="camera IPC bridge for the HUD on http://127.0.0.1:PORT "
+                        "(default 8766; 0 = off; only started for a live camera)")
     o.add_argument("--no-audio", action="store_true",
                    help="log-only announcements (no speech engine needed)")
     o.add_argument("--quiet", action="store_true", help="suppress banner and reports")
@@ -143,6 +148,9 @@ def plan_run(args: argparse.Namespace) -> RunPlan:
         raise CliError("--max-frames must be a positive integer")
     if args.telemetry_port and not 0 < args.telemetry_port <= 65535:
         raise CliError("--telemetry-port must be between 1 and 65535 (0 = off)")
+    ipc_port = getattr(args, "ipc_port", 8766)
+    if ipc_port and not 0 < ipc_port <= 65535:
+        raise CliError("--ipc-port must be between 1 and 65535 (0 = off)")
     telemetry_host = getattr(args, "telemetry_host", "127.0.0.1")
     telemetry_token = getattr(args, "telemetry_token", None)
     if args.telemetry_port and telemetry_host not in ("127.0.0.1", "localhost", "::1", "[::1]"):
@@ -252,6 +260,7 @@ def plan_run(args: argparse.Namespace) -> RunPlan:
         telemetry_port=args.telemetry_port,
         telemetry_host=telemetry_host,
         telemetry_token=telemetry_token,
+        ipc_port=ipc_port,
     )
 
 
@@ -267,9 +276,19 @@ def make_source(plan: RunPlan, loop: bool) -> FrameSource:
     if plan.source_kind == "images":
         return ImageDirSource(plan.path, loop=loop)
     if plan.source_kind == "webcam":
+        if isinstance(plan.path, int):
+            # Device index: unified camera subsystem (USB backend).
+            from config.camera import CameraMode
+            return CameraSubsystemSource(
+                mode=CameraMode.USB_ONLY, device_index=plan.path, strict=False)
+        # A network/IP stream has no local device: keep the URL source.
         from camera.webcam import WebcamFrameSource
         return WebcamFrameSource(source=plan.path)
-    return OakFrameSource(enable_stereo=(plan.provider == "oak"))
+    if plan.provider == "oak":
+        # Explicit OAK stereo request: unchanged hardware path.
+        return OakFrameSource(enable_stereo=True)
+    from config.camera import CameraMode
+    return CameraSubsystemSource(mode=CameraMode.AUTO, strict=False)
 
 
 def make_detector(plan: RunPlan, weights: Optional[str]) -> ObjectDetector:
@@ -291,6 +310,8 @@ def make_detector(plan: RunPlan, weights: Optional[str]) -> ObjectDetector:
 
 def _depth_note(plan: RunPlan, provider) -> str:
     """Describe what the depth numbers actually are, never more than that."""
+    if getattr(provider, "name", "") == "null_depth":
+        return " (RGB-ONLY camera: no depth measurement)"
     if plan.provider == "mock":
         return " (SIMULATED distances - not real measurements)"
     if plan.provider == "monocular":
@@ -311,6 +332,20 @@ def _banner(plan: RunPlan, source: FrameSource, detector: ObjectDetector,
             f"{'headless' if plan.headless else 'window (q/Esc quits)'}")
 
 
+def _build_source_provider(plan: RunPlan, source, subsystem, clock):
+    """Depth provider matched to the camera that is actually running."""
+    backend = getattr(subsystem, "active_backend", None)
+    if backend == "usb":
+        # A USB webcam has no metric depth. NullDepthProvider reports
+        # UNAVAILABLE, so nothing fabricated can reach navigation.
+        from depth.null_provider import NullDepthProvider
+        return NullDepthProvider()
+    return build_provider(
+        plan.provider,
+        camera_manager=getattr(source, "camera_manager", None),
+        mock_mode=plan.mock_mode, clock=clock)
+
+
 def execute(args: argparse.Namespace, plan: RunPlan) -> int:
     source = make_source(plan, args.loop)
     clock = time.time if source.is_live else FrameClock()
@@ -318,6 +353,7 @@ def execute(args: argparse.Namespace, plan: RunPlan) -> int:
     pipeline: Optional[SinaPipeline] = None
     recorder = None
     publisher = None
+    bridge = None
     started = False
 
     source.open()
@@ -325,12 +361,15 @@ def execute(args: argparse.Namespace, plan: RunPlan) -> int:
         from utils.parent_watchdog import start_parent_watchdog
         start_parent_watchdog(args.parent_pid, on_parent_exit=source.close)
     try:
-        provider = build_provider(
-            plan.provider,
-            camera_manager=getattr(source, "camera_manager", None),
-            mock_mode=plan.mock_mode, clock=clock)
+        subsystem = getattr(source, "camera_subsystem", None)
+        provider = _build_source_provider(plan, source, subsystem, clock)
         detector = make_detector(plan, args.weights)
-        if source.is_live and plan.provider == "mock":
+        # Only the mock provider invents distances; say so when it is used
+        # with a live camera, and never speak those numbers as measured.
+        simulated_depth = (
+            source.is_live
+            and getattr(provider, "name", "").startswith("mock"))
+        if simulated_depth:
             # A webcam cannot supply metric depth: the mock table invents
             # distances from (label, region). Say so loudly instead of
             # letting a STOP/CRITICAL look like a measurement.
@@ -343,7 +382,7 @@ def execute(args: argparse.Namespace, plan: RunPlan) -> int:
                 print("WARNING: live camera + mock depth -> distances are "
                       "SIMULATED, not measured (development mode).")
         audio = build_audio_manager(plan.audio_mode, clock=clock)
-        if source.is_live and plan.provider == "mock":
+        if simulated_depth:
             # Never speak a fabricated distance as though it were measured.
             audio.set_simulated_distance_speech(False)
         if plan.record_path:
@@ -404,8 +443,26 @@ def execute(args: argparse.Namespace, plan: RunPlan) -> int:
             )
             publisher.start()
 
+        # Camera IPC bridge: loopback only. It also runs without a camera
+        # subsystem, where it reports SIMULATED, so the HUD can distinguish
+        # "no camera in this run" from "the engine is not reporting".
+        if plan.ipc_port:
+            from ipc.bridge import CameraBridge
+            bridge = CameraBridge(subsystem, port=plan.ipc_port)
+            bridge.start()
+            if not bridge.wait_ready(timeout=3.0):
+                print("warning: " + (bridge.startup_error or "camera bridge failed"),
+                      file=sys.stderr)
+                print("warning: the HUD camera panel will report the bridge as "
+                      "offline; camera capture itself is unaffected.",
+                      file=sys.stderr)
+                bridge.stop()
+                bridge = None
+
         if not args.quiet:
             print(_banner(plan, source, detector, provider, plan.audio_mode))
+            if bridge is not None:
+                print(f"camera ipc: {bridge.url}/status")
             if publisher is not None:
                 print(f"telemetry: {publisher.url} | notch HUD: "
                       f"cd frontend && npm run electron:dev")
@@ -432,6 +489,8 @@ def execute(args: argparse.Namespace, plan: RunPlan) -> int:
                 print(recorder.summary())
         return 0
     finally:
+        if bridge is not None:
+            bridge.stop()
         if publisher is not None:
             publisher.stop()
         if started and pipeline is not None:

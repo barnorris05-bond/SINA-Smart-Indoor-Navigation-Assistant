@@ -1,18 +1,19 @@
 """
 depth/provider_factory.py
-
 Single place where the depth backend is chosen.
-
 Phase B..D (stereo blocked):  USE_MOCK_DEPTH = True  -> MockDepthProvider
 Phase E   (USB 3.x obtained,  test_depth_stream.py PASS):
     set USE_MOCK_DEPTH = False -> OakStereoDepthProvider
-
 Nothing downstream (fusion, navigation, audio) changes either way —
 they depend only on the DepthProvider interface.
+
+Windows Camera Compatibility (Phase W):
+    get_depth_provider() now accepts either CameraManager or CameraSubsystem
+    (duck-typing via hasattr check; no import-time dependency on either class).
+    When a CameraSubsystem with USB backend is passed, NullDepthProvider is
+    returned automatically.  All existing CameraManager behaviour is unchanged.
 """
-
 from typing import Optional
-
 from config.mock_depth import USE_MOCK_DEPTH
 from config.camera import ENABLE_STEREO_HARDWARE
 from utils.logger import logger
@@ -25,8 +26,14 @@ def get_depth_provider(camera_manager=None) -> DepthProvider:
     """
     Build the configured DepthProvider.
 
-    camera_manager is required for the real stereo backend; it is
-    ignored (may be None) for mocks.
+    camera_manager accepts:
+      - None                (mock mode)
+      - CameraManager       (OAK-D stereo, Phase E)
+      - CameraSubsystem     (Windows Camera Compatibility)
+
+    When a CameraSubsystem is passed and its active backend is "usb",
+    NullDepthProvider is returned so the navigation pipeline can run in
+    RGB-only mode without distance data.
 
     Pairing rule (Phase 9): USE_MOCK_DEPTH=False selects the real OAK
     stereo provider and requires ENABLE_STEREO_HARDWARE=True — if the
@@ -35,6 +42,10 @@ def get_depth_provider(camera_manager=None) -> DepthProvider:
     report UNAVAILABLE; that mismatch is reported LOUDLY here, never
     silently.
     """
+    # CameraSubsystem path: delegate depth provider selection to the subsystem.
+    if _is_camera_subsystem(camera_manager):
+        return _get_provider_for_subsystem(camera_manager)
+
     if USE_MOCK_DEPTH:
         return MockDepthProvider()
 
@@ -56,7 +67,6 @@ def get_depth_provider(camera_manager=None) -> DepthProvider:
     # Imported here so mock-mode runs never import the DepthAI-adjacent
     # module unnecessarily.
     from depth.oak_provider import OakStereoDepthProvider
-
     return OakStereoDepthProvider(camera_manager)
 
 
@@ -64,6 +74,54 @@ def create_distance_fusion(camera_manager=None) -> DistanceFusion:
     """Convenience: provider + fusion configured from config files."""
     provider = get_depth_provider(camera_manager)
     return DistanceFusion(provider)
+
+
+# ==========================================================
+# Subsystem detection helpers
+# ==========================================================
+
+def _is_camera_subsystem(obj) -> bool:
+    """
+    Duck-type check: True when obj has the CameraSubsystem-specific
+    'active_backend' attribute (which CameraManager does not have).
+    """
+    return obj is not None and hasattr(obj, "active_backend")
+
+
+def _get_provider_for_subsystem(subsystem) -> DepthProvider:
+    """
+    Choose a depth provider based on subsystem.active_backend.
+
+    USB backend → NullDepthProvider (subsystem already built one).
+    OAK backend → OakStereoDepthProvider (delegate to CameraManager inside
+                  the subsystem if available, else MockDepthProvider).
+    """
+    backend = subsystem.active_backend  # "oak" | "usb" | "none"
+
+    if backend == "usb" or backend == "none":
+        from depth.null_provider import NullDepthProvider
+        logger.info(
+            "depth/provider_factory: USB backend active — using NullDepthProvider"
+        )
+        return NullDepthProvider()
+
+    # OAK backend: use real or mock depth per existing config flags.
+    if USE_MOCK_DEPTH:
+        return MockDepthProvider()
+
+    # Try to reach the underlying CameraManager inside the subsystem.
+    inner = getattr(subsystem, "_backend", None)
+    if inner is not None and not _is_camera_subsystem(inner):
+        # inner is CameraManager — build OAK provider against it.
+        from depth.oak_provider import OakStereoDepthProvider
+        return OakStereoDepthProvider(inner)
+
+    # Fallback: mock depth
+    logger.warning(
+        "depth/provider_factory: OAK backend selected but inner CameraManager "
+        "not accessible — falling back to MockDepthProvider."
+    )
+    return MockDepthProvider()
 
 
 # ==========================================================
@@ -95,6 +153,7 @@ def build_provider(
     """
     import time as _time
     clock = clock or _time.time
+
     if kind == "mock":
         if mock_mode == "depthmap":
             from simulation.stubs import SyntheticDepthProvider  # lazy
@@ -102,12 +161,15 @@ def build_provider(
         if mock_mode not in (None, "scenario", "bbox"):
             raise ValueError(f"unknown mock mode {mock_mode!r}; expected {MOCK_MODES}")
         return MockDepthProvider(mode=mock_mode, clock=clock)
+
     if kind == "oak":
         if camera_manager is None:
             raise ValueError("provider 'oak' requires a started camera manager")
         from depth.oak_provider import OakStereoDepthProvider  # lazy
         return OakStereoDepthProvider(camera_manager)
+
     if kind == "monocular":
         from depth.monocular_provider import MonocularDepthProvider  # lazy
         return MonocularDepthProvider(clock=clock)
+
     raise ValueError(f"unknown provider {kind!r}; expected one of {PROVIDER_KINDS}")

@@ -4,9 +4,17 @@ rgb.py
 Handles RGB frame retrieval from the OAK-D Lite using DepthAI v3.
 """
 
-import depthai as dai
-import numpy as np
+from __future__ import annotations
+
 from typing import Optional
+
+import numpy as np
+
+# OAK-D runtime; optional so this module imports without DepthAI installed.
+try:
+    import depthai as dai
+except ImportError:  # pragma: no cover - host without the OAK-D extras
+    dai = None  # type: ignore[assignment]
 
 
 class RGBCamera:

@@ -148,6 +148,8 @@ export interface ElectronAPI {
   onStateTrigger: (callback: (action: string) => void) => () => void;
   getDisplayBounds: () => Promise<DisplayBounds>;
   openUrl: (url: string) => Promise<{ success: boolean; url?: string; error?: string }>;
+  /** Opens the Windows camera privacy page (fixed destination). */
+  openCameraSettings?: () => Promise<{ success: boolean; error?: string }>;
   engine: {
     getStatus: () => Promise<EngineStatus>;
     start: () => Promise<EngineStatus>;

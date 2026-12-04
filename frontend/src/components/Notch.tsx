@@ -2,6 +2,7 @@ import React, { useRef, useState } from 'react';
 import type { Decision, LinkMode, NotchState, Provenance } from '../types/notch';
 import { Volume2, VolumeX } from 'lucide-react';
 import { DecisionPill } from './StateIndicator';
+import type { CameraState } from '../types/camera';
 
 interface NotchProps {
   state: NotchState;
@@ -11,10 +12,12 @@ interface NotchProps {
   provenance: Provenance | null;
   linkMode: LinkMode;
   muted: boolean;
+  camera?: CameraState | null;
 }
 
 export const Notch: React.FC<NotchProps> = ({
   state, onActivate, reducedMotion, decision, provenance, linkMode, muted,
+  camera,
 }) => {
   const notchRef = useRef<HTMLDivElement | null>(null);
   const [mousePos, setMousePos] = useState({ x: 50, y: 50 });
@@ -29,6 +32,10 @@ export const Notch: React.FC<NotchProps> = ({
   };
 
   const isIdle = state === 'idle';
+  // A collapsed pill has no room for a badge, but a camera that is
+  // missing or failing must still be visible at a glance.
+  const cameraAlert =
+    camera != null && (!camera.bridgeOnline || camera.status === 'ERROR');
   const degraded = provenance === 'STALE' || provenance === 'UNAVAILABLE';
 
   return (
@@ -51,6 +58,12 @@ export const Notch: React.FC<NotchProps> = ({
           <span className={`notch-dot connection-dot ${linkMode === 'live' ? 'connected' : 'offline'}`}
             title={linkMode === 'live' ? 'Live SINA telemetry' : 'Standalone demo telemetry'} />
           {degraded && <span className="notch-dot camera-dot" title={`Depth: ${provenance}`} />}
+          {cameraAlert && (
+            <span
+              className="notch-dot camera-alert-dot"
+              title={camera?.errorHint ?? camera?.lastError ?? 'Camera unavailable'}
+            />
+          )}
         </div>
         <div className="notch-status-text">
           <span className="notch-brand">SINA</span>

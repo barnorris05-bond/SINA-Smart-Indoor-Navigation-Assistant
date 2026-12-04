@@ -62,6 +62,7 @@
           "depth/**/*",
           "evaluation/**/*",
           "gui/**/*",
+          "ipc/**/*",
           "fusion/**/*",
           "navigation/**/*",
           "network/**/*",

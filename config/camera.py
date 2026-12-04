@@ -1,6 +1,5 @@
 """
-Camera configuration settings for OAK-D Lite.
-
+Camera configuration settings for OAK-D Lite and USB webcams.
 NOTE: intentionally DepthAI-import-free at module level. The depth
 package (depth/validity.py) and the whole mock-depth stack import this
 module; requiring DepthAI here would make the mock path dependent on
@@ -8,6 +7,36 @@ hardware libraries. Stereo enum values are provided lazily via
 get_stereo_preset() / get_stereo_align_socket() and are only needed by
 the gated stereo branch (ENABLE_STEREO_HARDWARE=True).
 """
+from enum import Enum
+
+# ==========================================================
+# Camera Mode Selection (Windows Camera Compatibility)
+# ==========================================================
+
+class CameraMode(Enum):
+    """
+    Backend selection mode for CameraSubsystem.
+
+    AUTO      - Try OAK-D on supported platforms, fall back to USB on failure.
+    OAK_ONLY  - Require OAK-D; raise RuntimeError if unavailable.
+    USB_ONLY  - Require USB webcam; raise RuntimeError if no USB cameras found.
+    """
+    AUTO = "AUTO"
+    OAK_ONLY = "OAK_ONLY"
+    USB_ONLY = "USB_ONLY"
+
+
+# Default USB device index for VideoCapture.
+USB_DEVICE_INDEX = 0
+
+# ==========================================================
+# Module-load validation
+# ==========================================================
+# Validate that USB_DEVICE_INDEX is in the allowed range (0-9).
+if not (0 <= USB_DEVICE_INDEX <= 9):
+    raise ValueError(
+        f"USB_DEVICE_INDEX must be 0-9, got {USB_DEVICE_INDEX!r}"
+    )
 
 # RGB Camera Settings
 RGB_WIDTH = 640
@@ -58,10 +87,12 @@ def get_stereo_align_socket():
     import depthai as dai
     return dai.CameraBoardSocket.CAM_A
 
+
 # Stereo post-processing (v3: set on stereo.initialConfig, NOT the node).
 # Confidence threshold 0-255: higher rejects more low-confidence disparity
 # pixels (they become invalid 0), trading density for reliability.
 STEREO_CONFIDENCE_THRESHOLD = 200
+
 # Depth validity range in millimeters for indoor assistive navigation.
 # OAK-D Lite practical near limit ~150-200mm; cap far noise at 20m.
 DEPTH_MIN_MM = 200
@@ -70,6 +101,7 @@ DEPTH_MAX_MM = 20000
 # If fewer than this fraction of a region's pixels are valid, the depth
 # measurement for that region is rejected outright (depth/validity.py).
 DEPTH_MIN_VALID_RATIO = 0.2
+
 # Minimum valid pixel count inside a region before trusting statistics.
 DEPTH_MIN_SAMPLES = 30
 
