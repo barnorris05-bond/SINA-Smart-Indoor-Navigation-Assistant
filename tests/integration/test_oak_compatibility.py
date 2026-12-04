@@ -6,6 +6,10 @@ CameraSubsystem delegates correctly to a CameraManager-like OAK backend.
 No real hardware: CameraManager is mocked out.
 """
 
+import subprocess
+import sys
+import textwrap
+from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 import numpy as np
@@ -159,3 +163,54 @@ class TestProviderFactoryWithSubsystem:
         # USE_MOCK_DEPTH=True (default) → MockDepthProvider
         provider = get_depth_provider(None)
         assert isinstance(provider, MockDepthProvider)
+
+
+# ---------------------------------------------------------------------------
+# Offline contract: the OAK-D module imports without DepthAI
+# ---------------------------------------------------------------------------
+
+_REPO_ROOT = Path(__file__).resolve().parents[2]
+
+
+class TestDepthAiOptionalImport:
+    """
+    Hosted CI installs no DepthAI (requirements-dev.txt excludes the OAK-D
+    extras), so importing camera.camera_manager there must succeed, and the
+    backend must refuse to start with an actionable RuntimeError instead of an
+    ImportError. Runs in a fresh interpreter so a locally installed DepthAI
+    cannot mask the regression.
+    """
+
+    def test_camera_manager_imports_and_refuses_without_depthai(self):
+        code = textwrap.dedent(
+            """
+            import sys
+
+            # None in sys.modules makes any 'import depthai' raise ImportError.
+            sys.modules["depthai"] = None
+
+            import camera.camera_manager as module
+
+            assert module.dai is None, "dai should be None without DepthAI"
+            assert callable(module.CameraManager.start)
+
+            manager = module.CameraManager()
+            assert manager.status == module.STATUS_DISCONNECTED
+            try:
+                manager.start()
+            except RuntimeError as error:
+                assert "DepthAI" in str(error), error
+            else:
+                raise AssertionError("start() must refuse without DepthAI")
+            print("OK")
+            """
+        )
+        proc = subprocess.run(
+            [sys.executable, "-c", code],
+            cwd=_REPO_ROOT,
+            capture_output=True,
+            text=True,
+            timeout=60,
+        )
+        assert proc.returncode == 0, proc.stderr
+        assert "OK" in proc.stdout

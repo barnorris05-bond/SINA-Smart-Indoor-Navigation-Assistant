@@ -56,6 +56,17 @@ All notable changes to the Smart Indoor Navigation Assistant (SINA) project will
 - config/camera.py — adds CameraMode enum (AUTO/OAK_ONLY/USB_ONLY) and
   USB_DEVICE_INDEX constant (default 0).
 
+### Fixed
+- **The offline test suite no longer requires DepthAI.**
+  camera/camera_manager.py, camera/rgb.py and camera/depth.py imported
+  `depthai` at module scope, so collecting the camera tests failed with
+  `ModuleNotFoundError` on any host without the OAK-D extras - including the
+  Windows CI runners, which install requirements-dev.txt only. The import is
+  now optional: importing the module stays side-effect free, and selecting the
+  OAK-D backend without DepthAI raises an actionable `RuntimeError`. A
+  subprocess test in tests/integration/test_oak_compatibility.py locks the
+  contract in, so a locally installed DepthAI can no longer mask it.
+
 ### Preserved
 - camera/camera_manager.py, camera/stereo_pipeline.py, and all existing
   OAK-D depth providers are unchanged.

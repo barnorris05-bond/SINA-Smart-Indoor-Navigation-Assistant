@@ -14,7 +14,21 @@ a crash).
 import time
 from typing import Any, Optional
 
-import depthai as dai
+# The OAK-D runtime (DepthAI) is optional: a USB-webcam or simulation install
+# must be able to import this module, and the offline test suite must collect
+# without it. Selecting the OAK-D backend without DepthAI fails with an
+# actionable RuntimeError instead of an ImportError.
+try:
+    import depthai as dai
+except ImportError:  # pragma: no cover - host without the OAK-D extras
+    dai = None  # type: ignore[assignment]
+
+# Raised when the OAK-D backend is requested without its runtime.
+_DEPTHAI_MISSING = (
+    "DepthAI is not installed, so the OAK-D backend is unavailable. "
+    "Install requirements-oak.txt for OAK-D hardware, or use a USB webcam "
+    "(CameraMode.USB_ONLY / --provider usb) or the synthetic input."
+)
 
 from .rgb import RGBCamera
 from .depth import DepthCamera
@@ -111,6 +125,9 @@ class CameraManager:
         if self.status == STATUS_CONNECTED:
             self.log("Camera is already running.")
             return
+
+        if dai is None:
+            raise RuntimeError(_DEPTHAI_MISSING)
 
         self.status = STATUS_CONNECTING
 
