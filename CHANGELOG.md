@@ -4,6 +4,25 @@ All notable changes to the Smart Indoor Navigation Assistant (SINA) project will
 
 ---
 
+## Unreleased — Post-merge acceptance fixes (2026-12-05)
+
+### Fixed
+- **Expanded HUD camera state** — the diagnostics panel printed `camera_status`
+  from the last telemetry frame, so it kept showing CONNECTED after the camera
+  was stopped. Live state now comes from the camera IPC bridge through
+  `frontend/src/services/cameraDiagnostics.ts` (`describeLiveCamera`), the same
+  selector the compact chip uses; the capture-time state is shown separately as
+  `Last frame HH:MM:SS · camera …`.
+- **Shared staleness policy** — `CAMERA_STATUS_STALE_AFTER_MS` is exported from
+  that module and consumed by `useCameraStatus`, so the chip and the expanded
+  diagnostics cannot apply different rules. A silent bridge yields `UNKNOWN`,
+  never a stale CONNECTED badge.
+- **Packaging** — `extraResources` for `engine` and `python` now exclude
+  `__pycache__/`, `*.pyc` and `*.pyo`; the previous build shipped 233 cache
+  files inside the packaged engine.
+
+---
+
 ## Unreleased — Windows Camera Compatibility (2026-12-03)
 
 ### Added

@@ -15,14 +15,19 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { CameraState } from '../types/camera';
+import { CAMERA_STATUS_STALE_AFTER_MS } from '../services/cameraDiagnostics';
 
 const CAMERA_HTTP_URL = 'http://127.0.0.1:8766';
 const CAMERA_WS_URL = 'ws://127.0.0.1:8766/ws/status';
 const RETRY_BASE_MS = 1000;
 const RETRY_MAX_MS = 16000;
 const RETRY_JITTER_MS = 400;
-/** No status message for this long means the bridge is gone, not the camera. */
-const STALE_AFTER_MS = 4000;
+/**
+ * No status message for this long means the bridge is gone, not the camera.
+ * The value lives in cameraDiagnostics so the HUD chip and the expanded
+ * diagnostics panel cannot apply different staleness rules.
+ */
+const STALE_AFTER_MS = CAMERA_STATUS_STALE_AFTER_MS;
 
 const DEFAULT_STATE: CameraState = {
   status: 'DISCONNECTED',

@@ -9,6 +9,7 @@ import { DecisionPill, ProvenanceBadge } from './StateIndicator';
 import { CameraStatusIndicator } from './CameraStatusIndicator';
 import { CameraPermissionBanner } from './CameraPermissionBanner';
 import type { CameraState } from '../types/camera';
+import { describeLastFrameCamera, describeLiveCamera } from '../services/cameraDiagnostics';
 
 interface Props {
   state: NotchState;
@@ -48,6 +49,11 @@ export const ExpandedPanel: React.FC<Props> = ({
   statusMessage = 'Waiting for telemetry...', camera, onRetryCamera,
 }) => {
   const obstacles: Obstacle[] = frame?.obstacles ?? [];
+  // Live device state comes from the camera IPC bridge — the same source (and
+  // staleness rule) as the compact HUD chip. The frame's own camera_status is
+  // capture-time history and is labelled as such next to it.
+  const liveCamera = describeLiveCamera(camera);
+  const lastFrameCamera = describeLastFrameCamera(frame);
   const nearestByRegion = (r: Region): number | null => {
     const ds = obstacles
       .filter((o) => o.region === r)
@@ -85,6 +91,20 @@ export const ExpandedPanel: React.FC<Props> = ({
             <ProvenanceBadge provenance={provenance} />
           </div>
           <p className="sina-reason">{frame ? frame.reason : statusMessage}</p>
+          <div style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' }}>
+            <span className="sina-cov" title={liveCamera.detail ?? undefined}>
+              Live camera: {liveCamera.token}
+            </span>
+            {lastFrameCamera && (
+              <span
+                className="sina-cov"
+                style={{ opacity: 0.85 }}
+                title="Capture-time camera state, not the live state"
+              >
+                {lastFrameCamera.text}
+              </span>
+            )}
+          </div>
           {frame && (
             <div style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' }}>
               {frame.provenance === 'UNAVAILABLE' ? (
@@ -105,9 +125,6 @@ export const ExpandedPanel: React.FC<Props> = ({
               )}
               {frame.depth_provenance && (
                 <span className="sina-cov" style={{ opacity: 0.85 }}>depth: {frame.depth_provenance}</span>
-              )}
-              {frame.camera_status && (
-                <span className="sina-cov" style={{ opacity: 0.85 }}>camera: {frame.camera_status}</span>
               )}
               {frame.engine_status && (
                 <span className="sina-cov" style={{ opacity: 0.85 }}>engine: {frame.engine_status}</span>
