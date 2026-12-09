@@ -156,6 +156,27 @@ class TestProviderFactoryWithSubsystem:
         provider = get_depth_provider(subsystem)
         assert isinstance(provider, NullDepthProvider)
 
+    def test_factory_reports_unavailable_when_oak_manager_is_missing(self, monkeypatch):
+        """An OAK camera with no reachable manager must not yield simulated depth."""
+        from depth import provider_factory
+        from depth.mock_provider import MockDepthProvider
+        from depth.null_provider import NullDepthProvider
+        from depth.provider_factory import get_depth_provider
+
+        # USE_MOCK_DEPTH=True is an explicit request for simulated depth and is
+        # checked first. This case is the *real* OAK path with no manager.
+        monkeypatch.setattr(provider_factory, "USE_MOCK_DEPTH", False)
+
+        subsystem = MagicMock()
+        subsystem.active_backend = "oak"
+        subsystem._backend = None
+
+        provider = get_depth_provider(subsystem)
+        assert isinstance(provider, NullDepthProvider)
+        assert not isinstance(provider, MockDepthProvider)
+        measurement = provider.get_measurement(bbox=(0, 0, 10, 10), frame_shape=(480, 640))
+        assert measurement.distance_m is None
+
     def test_factory_unchanged_with_none(self):
         from depth.mock_provider import MockDepthProvider
         from depth.provider_factory import get_depth_provider

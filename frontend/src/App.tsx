@@ -460,7 +460,7 @@ export const App: React.FC = () => {
               <span>Windows app download</span>
             </div>
             <p className="sina-showcase-text">
-              SINA for Windows v0.4.3 is prepared locally but has not been published. No download is available until an official release includes verified binaries. The current public v0.4.0 release has no attached assets.
+              SINA for Windows 0.4.4 is built and verified locally but has not been published. No download is available until an official release includes verified binaries. The current public v0.4.0 release has no attached assets.
             </p>
             <a
               className="sina-release-link"

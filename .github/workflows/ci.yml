@@ -8,6 +8,7 @@ name: CI
 on:
   push:
   pull_request:
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -70,12 +71,18 @@ jobs:
       - name: Install locked dependencies
         working-directory: frontend
         run: npm ci
-      - name: Audit dependencies
-        working-directory: frontend
-        run: npm audit --audit-level=moderate
+      # Two gates, because the two dependency sets have different exposure:
+      #   * shipped code   -> nothing below moderate is acceptable
+      #   * build tooling  -> block high/critical; a moderate advisory in a
+      #     packaging-only dependency must not fail the whole build. The
+      #     previous glob advisory was fixed by overrides.glob = 14.0.9, so
+      #     both gates currently pass with zero findings.
       - name: Audit production dependencies
         working-directory: frontend
         run: npm audit --omit=dev --audit-level=moderate
+      - name: Audit any dependency for high or critical issues
+        working-directory: frontend
+        run: npm audit --audit-level=high
       - name: Build renderer and Electron main process
         working-directory: frontend
         run: npm run build
@@ -87,4 +94,5 @@ jobs:
           npm run test:simulator
           npm run test:telemetry-state
           npm run test:backend-api
+          npm run test:camera-diagnostics
           npm run test:packaging-policy

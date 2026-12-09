@@ -2,7 +2,9 @@
  * frontend/src/components/CameraStatusIndicator.tsx
  *
  * Liquid-glass HUD badge showing camera backend and connection status.
- * Rendered inside the collapsed notch pill; expands with FPS on hover.
+ * Rendered at the top of the expanded diagnostics panel. The collapsed pill
+ * has no room for a badge; it only shows an alert dot when the camera is in
+ * error or the bridge is offline (see Notch.tsx).
  *
  * Visual states:
  *   CONNECTED    — green dot + backend label (OAK-D / USB) + capture FPS

@@ -322,7 +322,11 @@ ipcMain.handle('notch:exit-wake-overlay', (event) => {
 
 ipcMain.handle('notch:close', (event) => {
   assertTrustedIpcSender(event);
-  app.quit();
+  // Reply first, then quit: destroying the window inside the handler leaves
+  // the renderer's invoke promise pending forever, which strands any caller
+  // (and the packaged smoke test) waiting for an acknowledgement.
+  setImmediate(() => app.quit());
+  return { success: true };
 });
 
 ipcMain.handle('notch:get-display-bounds', (event) => {
@@ -431,20 +435,30 @@ app.whenReady().then(() => {
   session.defaultSession.setPermissionCheckHandler(() => false);
 
   // Document CSP for the app's own pages only. The only permitted network
-  // peers are the two loopback bridges (telemetry 8765, camera IPC 8766);
-  // every other directive keeps the original locked-down policy, including the
-  // object/frame/base/form restrictions that must not be dropped.
+  // peers are the two loopback bridges (telemetry on the configured port,
+  // camera IPC on 8766); every other directive keeps the original locked-down
+  // policy, including the object/frame/base/form restrictions.
   session.defaultSession.webRequest.onHeadersReceived((details, callback) => {
     if (details.resourceType !== 'mainFrame') {
       callback({});
       return;
     }
+    // The telemetry port is user-configurable. A hardcoded 8765 here silently
+    // blocked the bridge on any other port, so the HUD dropped into its
+    // in-browser simulator and labelled live camera frames "SIMULATED".
+    const telemetryPort = configManager.getConfig().telemetryPort || 8765;
+    const loopbackSources = [
+      `ws://127.0.0.1:${telemetryPort}`,
+      `http://127.0.0.1:${telemetryPort}`,
+      'ws://127.0.0.1:8766',
+      'http://127.0.0.1:8766',
+    ].join(' ');
     const csp = [
       "default-src 'self'",
       "script-src 'self'",
       "style-src 'self' 'unsafe-inline'",
       "img-src 'self' data: blob:",
-      "connect-src 'self' ws://127.0.0.1:8765 ws://127.0.0.1:8766 http://127.0.0.1:8765 http://127.0.0.1:8766",
+      `connect-src 'self' ${loopbackSources}`,
       "font-src 'self' data:",
       "media-src 'self' blob:",
       "object-src 'none'",

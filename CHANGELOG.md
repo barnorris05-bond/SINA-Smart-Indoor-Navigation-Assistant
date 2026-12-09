@@ -4,6 +4,51 @@ All notable changes to the Smart Indoor Navigation Assistant (SINA) project will
 
 ---
 
+## Unreleased — Final remediation and push readiness (2026-12-09)
+
+### Fixed
+- **Custom telemetry port made the HUD show simulated data (critical)** — the
+  Electron document CSP pinned `connect-src` to ports 8765/8766, so any
+  configured `telemetryPort` was blocked. The renderer then fell back to its
+  in-browser simulator while the camera chip still read the real bridge, and the
+  expanded panel labelled live webcam frames `camera SIMULATED`. CSP now uses
+  the configured telemetry port.
+- **Camera chip showed “Camera offline” for several seconds after startup** —
+  the camera WebSocket applied its 16 s drop-out backoff to the very first
+  connection attempt, before the engine's bridge was listening. The backoff is
+  now capped at 2 s until the first status arrives.
+- **`closeApp()` never acknowledged** — the `notch:close` handler called
+  `app.quit()` before returning, so the renderer's invoke promise was stranded
+  for the life of the request. It now replies first and quits on `setImmediate`.
+- **Engine health check could await forever** — `checkHealth` relied on the
+  socket `timeout` option and reused the global keep-alive agent, so a restart
+  could wait on a pooled socket that no longer had a peer. Health checks now use
+  `agent: false`, `Connection: close` and a hard 2.5 s deadline.
+- **OAK provider fell back to simulated depth** — `provider_factory` returned
+  `MockDepthProvider` when an OAK backend had no reachable CameraManager, which
+  put SIMULATED distances next to a real camera. It now returns
+  `NullDepthProvider` (UNAVAILABLE). Regression test added.
+- **Stale release copy** — the web HUD said “SINA for Windows v0.4.3 is prepared
+  locally”; it now names 0.4.4. `CameraStatusIndicator`'s header no longer claims
+  it renders in the collapsed pill.
+
+### Changed
+- **Dependency advisory closed without a downgrade** — `overrides.glob` pinned
+  to `14.0.9`, which satisfies `@electron/asar`'s `^14.0.2` range. `npm audit`
+  now reports 0 vulnerabilities (was 10 moderate).
+- **CI** — audits split into a production gate (`--omit=dev`, moderate) and an
+  all-dependency high/critical gate instead of one moderate gate that failed on
+  dev-only tooling; `npm run test:camera-diagnostics` added to the frontend job;
+  `workflow_dispatch` trigger added.
+- **Version consistency** — `pyproject.toml` now declares `0.4.4.dev1` to match
+  the frontend `0.4.4-dev.1`.
+- **Packaged smoke test** — `frontend/test/packagedSmoke.mjs` is now exposed as
+  `npm run test:packaged-smoke`, polls the restart result instead of relying on
+  CDP `awaitPromise` for an IPC promise, asserts the configured telemetry port
+  is reachable from the renderer, and asserts `closeApp` acknowledges.
+
+---
+
 ## Unreleased — Post-merge acceptance fixes (2026-12-05)
 
 ### Fixed

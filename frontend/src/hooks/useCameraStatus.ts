@@ -21,6 +21,14 @@ const CAMERA_HTTP_URL = 'http://127.0.0.1:8766';
 const CAMERA_WS_URL = 'ws://127.0.0.1:8766/ws/status';
 const RETRY_BASE_MS = 1000;
 const RETRY_MAX_MS = 16000;
+/**
+ * Until the first status arrives the bridge is probably just not listening
+ * yet (the engine starts a few seconds after Electron), so a long backoff
+ * would leave the HUD saying "Camera offline" long after the bridge is up.
+ * Keep retrying quickly while provisioning; use the full backoff only after
+ * a connection that already worked has dropped.
+ */
+const RETRY_MAX_MS_BEFORE_FIRST_CONNECT = 2000;
 const RETRY_JITTER_MS = 400;
 /**
  * No status message for this long means the bridge is gone, not the camera.
@@ -82,6 +90,7 @@ export function useCameraStatus(): CameraStatusHandle {
   const retryTimer = useRef<number | null>(null);
   const cancelled = useRef(false);
   const lastMessageAt = useRef(0);
+  const everConnected = useRef(false);
 
   useEffect(() => {
     cancelled.current = false;
@@ -96,6 +105,7 @@ export function useCameraStatus(): CameraStatusHandle {
         try {
           const raw = JSON.parse(event.data as string) as Record<string, unknown>;
           lastMessageAt.current = Date.now();
+          everConnected.current = true;
           setState(mapRawStatus(raw));
           retryDelay.current = RETRY_BASE_MS;
         } catch {
@@ -113,8 +123,11 @@ export function useCameraStatus(): CameraStatusHandle {
             : prev,
         );
         const jitter = Math.random() * RETRY_JITTER_MS;
+        const maxDelay = everConnected.current
+          ? RETRY_MAX_MS
+          : RETRY_MAX_MS_BEFORE_FIRST_CONNECT;
         retryTimer.current = window.setTimeout(() => {
-          retryDelay.current = Math.min(retryDelay.current * 2, RETRY_MAX_MS);
+          retryDelay.current = Math.min(retryDelay.current * 2, maxDelay);
           connect();
         }, retryDelay.current + jitter);
       };

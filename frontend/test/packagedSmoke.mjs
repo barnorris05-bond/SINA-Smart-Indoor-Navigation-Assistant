@@ -204,6 +204,7 @@ try {
   assert.equal(config.inputSource, 'synthetic');
   assert.equal(config.scenario, 'approaching_person');
   assert.equal(config.depthProvider, 'mock');
+
   const deniedLink = await evaluate(`window.electronAPI.openUrl('javascript:alert(1)')`);
   assert.equal(deniedLink.success, false, 'Unsafe external protocols must be rejected');
 
@@ -276,11 +277,34 @@ try {
   const health = await healthResponse.json();
   assert.equal(health.ok, true);
   const frame = await verifyTelemetry(initialStatus);
+
+  // Regression guard: the renderer CSP must allow the *configured* telemetry
+  // port, not a hardcoded 8765. When it did not, the HUD silently fell back to
+  // its simulator and labelled live camera frames as SIMULATED.
+  const bridgeAllowed = await evaluate(
+    "fetch('http://127.0.0.1:' + " + String(config.telemetryPort) + " + '/health').then((r) => r.ok).catch(() => false)"
+  );
+  assert.equal(bridgeAllowed, true, 'Renderer CSP must allow the configured telemetry port');
+  console.log('CSP_PORT_ALLOWED=' + config.telemetryPort);
+
   console.log(`ENGINE=${JSON.stringify(initialStatus)}`);
   console.log(`TELEMETRY=${JSON.stringify(frame)}`);
 
   await evaluate('window.__engineEvents = []; window.electronAPI.engine.onStatusChange((status) => window.__engineEvents.push(status.state))');
-  const restarted = await evaluate('window.electronAPI.engine.restart()');
+  // Capture the result instead of awaiting the invoke inside the page: CDP's
+  // awaitPromise on an Electron IPC promise is unreliable here, while the
+  // renderer's own promise resolves normally. Polling the captured value
+  // proves the same thing without depending on CDP plumbing.
+  await evaluate('window.__restartResult = null; window.__restartError = null; window.electronAPI.engine.restart().then((s) => { window.__restartResult = s; }).catch((e) => { window.__restartError = String(e); })');
+  const restartDeadline = Date.now() + 40000;
+  let restarted = null;
+  while (Date.now() < restartDeadline) {
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    const state = await evaluate('({ result: window.__restartResult, error: window.__restartError })');
+    if (state.error) throw new Error(`Engine restart rejected: ${state.error}`);
+    if (state.result) { restarted = state.result; break; }
+  }
+  assert.ok(restarted, 'Engine restart should resolve within 40s');
   enginePid = restarted?.pid ?? enginePid;
   const healthyAfterRestart = await waitForEngine(config.telemetryPort);
   assert.equal(healthyAfterRestart.state, 'healthy');
@@ -292,13 +316,18 @@ try {
   assert.equal(stopped.state, 'stopped');
 
   const appExit = new Promise((resolve, reject) => {
+    if (appProcess.exitCode !== null) {
+      resolve(appProcess.exitCode);
+      return;
+    }
     const timer = setTimeout(() => reject(new Error('SINA did not exit after closeApp IPC')), 30000);
     appProcess.once('exit', (code) => {
       clearTimeout(timer);
       resolve(code);
     });
   });
-  await evaluate('window.electronAPI.closeApp()');
+  const closeAck = await evaluate('window.electronAPI.closeApp()');
+  assert.equal(closeAck?.success, true, 'closeApp should acknowledge before the app exits');
   await appExit;
   socket.close();
   socket = null;

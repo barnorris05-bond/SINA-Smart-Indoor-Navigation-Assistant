@@ -82,6 +82,21 @@ export class EngineSupervisor {
 
   public async checkHealth(port: number): Promise<boolean> {
     return new Promise((resolve) => {
+      let settled = false;
+      const finish = (ok: boolean) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(guard);
+        resolve(ok);
+      };
+      // Hard deadline: the socket `timeout` option only fires on inactivity,
+      // and a reused keep-alive socket can stay open but dead. Without this
+      // guard a restart could await a health check that never settles, so the
+      // HUD would sit on "restarting" indefinitely.
+      const guard = setTimeout(() => {
+        req.destroy();
+        finish(false);
+      }, 2500);
       const req = http.request(
         {
           hostname: '127.0.0.1',
@@ -89,6 +104,10 @@ export class EngineSupervisor {
           path: '/health',
           method: 'GET',
           timeout: 1500,
+          // Never reuse a pooled socket: after an engine restart the previous
+          // keep-alive connection points at a process that no longer exists.
+          agent: false,
+          headers: { Connection: 'close' },
         },
         (res) => {
           let data = '';
@@ -96,17 +115,18 @@ export class EngineSupervisor {
           res.on('end', () => {
             try {
               const parsed = JSON.parse(data);
-              resolve(parsed && parsed.ok === true);
+              finish(Boolean(parsed && parsed.ok === true));
             } catch {
-              resolve(false);
+              finish(false);
             }
           });
+          res.on('error', () => finish(false));
         }
       );
-      req.on('error', () => resolve(false));
+      req.on('error', () => finish(false));
       req.on('timeout', () => {
         req.destroy();
-        resolve(false);
+        finish(false);
       });
       req.end();
     });

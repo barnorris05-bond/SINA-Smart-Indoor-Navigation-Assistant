@@ -116,12 +116,17 @@ def _get_provider_for_subsystem(subsystem) -> DepthProvider:
         from depth.oak_provider import OakStereoDepthProvider
         return OakStereoDepthProvider(inner)
 
-    # Fallback: mock depth
+    # The OAK backend is active but the manager that owns its depth stream is
+    # not reachable. Substituting MockDepthProvider here would put simulated
+    # distances next to a real camera, which is exactly the misrepresentation
+    # the depth contract forbids. Report UNAVAILABLE instead.
+    from depth.null_provider import NullDepthProvider
+
     logger.warning(
-        "depth/provider_factory: OAK backend selected but inner CameraManager "
-        "not accessible — falling back to MockDepthProvider."
+        "depth/provider_factory: OAK backend selected but its CameraManager is "
+        "not accessible — depth will report UNAVAILABLE (no simulated values)."
     )
-    return MockDepthProvider()
+    return NullDepthProvider()
 
 
 # ==========================================================

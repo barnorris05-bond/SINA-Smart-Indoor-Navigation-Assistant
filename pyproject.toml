@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "sina-navigation"
-version = "0.4.4.dev0"
+version = "0.4.4.dev1"
 description = "SINA - offline-first Smart Indoor Navigation Assistant (OAK-D + mock depth)"
 readme = "README.md"
 requires-python = ">=3.10"
