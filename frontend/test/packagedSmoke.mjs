@@ -68,7 +68,10 @@ async function evaluate(expression) {
 }
 
 async function waitForDebugTarget() {
-  const until = Date.now() + 60000;
+  // The portable target extracts ~164 MB before the app starts, which can take
+  // well over a minute on a cold cache. The unpacked and installed targets are
+  // ready in seconds, so this only slows down a genuine failure.
+  const until = Date.now() + 180000;
   let lastError;
   while (Date.now() < until) {
     try {

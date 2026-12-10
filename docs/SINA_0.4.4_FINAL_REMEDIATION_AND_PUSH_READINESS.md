@@ -103,7 +103,7 @@ npm run test:security        -> 5 passed
 npm run test:simulator       -> 4 passed
 npm run test:telemetry-state -> 3 passed
 npm run test:backend-api     -> 3 passed
-npm run test:camera-diagnostics -> 9 passed
+npm run test:camera-diagnostics -> 12 passed
 npm run test:packaging-policy   -> 4 passed
 npm run build                -> exit 0
 ```
@@ -236,9 +236,9 @@ No physical OAK-D result is claimed anywhere in this report.
 
 | Artifact | Size (bytes) | SHA-256 |
 |---|---|---|
-| `frontend/release/development/SINA Setup 0.4.4-dev.1.exe` | 180 628 569 | `0ed4c1d2b23a31cb473ec6ff3741c593b7c22abf7326e39c9e741f8cd24f8d7c` |
-| `frontend/release/development/SINA 0.4.4-dev.1.exe` | 164 339 570 | `ad693d34554c5cbc08b99e9f62cfacf8c77d387fc06b9e24600868bbd443816a` |
-| `frontend/release/development/SINA Setup 0.4.4-dev.1.exe.blockmap` | 190 302 | `b3aa0c3bf27fd5710ceaccca072a8a2dd27642b70d2b5c3dc788db11d2f7853a` |
+| `frontend/release/development/SINA Setup 0.4.4-dev.1.exe` | 180 628 711 | `9d0f574b940dbd32aa8d17c34734311735d5ee2b0c5d25748622aca829e4bfe6` |
+| `frontend/release/development/SINA 0.4.4-dev.1.exe` | 164 374 162 | `e7e3cd1a7f24fe2460706a4b431418050d8ae8f20780186740e0b88510e72b31` |
+| `frontend/release/development/SINA Setup 0.4.4-dev.1.exe.blockmap` | 190 379 | `7e551bf92f97b943f4bac0852421d416bf75df7d6e0dd66f9bea0d08433338b5` |
 
 Historical artifacts 0.1.0–0.4.2 were hashed before and after the build:
 `sha256sum -c` reports `OK` for all twelve files.
@@ -246,23 +246,23 @@ Historical artifacts 0.1.0–0.4.2 were hashed before and after the build:
 ## 19. Final Git status
 
 ```
-## main...origin/main [ahead 1]
- M .github/workflows/ci.yml
+## main...origin/main
  M CHANGELOG.md
- M depth/provider_factory.py
- M frontend/electron/engineSupervisor.ts
- M frontend/electron/main.ts
- M frontend/package-lock.json
- M frontend/package.json
+ M docs/troubleshooting.md
  M frontend/src/App.tsx
+ M frontend/src/components/CameraPermissionBanner.tsx
  M frontend/src/components/CameraStatusIndicator.tsx
+ M frontend/src/components/Notch.tsx
  M frontend/src/hooks/useCameraStatus.ts
+ M frontend/src/services/cameraDiagnostics.ts
+ M frontend/src/types/camera.ts
+ M frontend/test/cameraDiagnostics.test.mjs
  M frontend/test/packagedSmoke.mjs
- M pyproject.toml
- M tests/integration/test_oak_compatibility.py
 ?? .agents/
-?? docs/SINA_0.4.4_FINAL_REMEDIATION_AND_PUSH_READINESS.md
 ```
+
+(The first remediation pass was committed as `4b00c54`; this list is the second
+pass on top of it. The report file itself is tracked from that commit.)
 
 `git diff --check` is clean. No secrets, credentials or machine-specific paths
 are present in the diff. `.agents/tasks/plan.md` and
@@ -273,6 +273,53 @@ tracked. Nothing was committed, pushed, tagged, signed or published.
 
 **READY FOR FINAL PUSH WITH THE DOCUMENTED USB 3.0/OAK-D HARDWARE LIMITATION.**
 
-The intended commit contains the 13 modified files plus this report. `.agents/`
-stays untracked. The only outstanding acceptance item is physical OAK-D testing
+The intended commit contains the 12 modified files listed above, including this
+report. `.agents/` stays untracked. The only outstanding acceptance item is physical OAK-D testing
 over USB 3.x.
+
+## 21. Second pass — browser simulator camera state (2026-12-09)
+
+### Reported symptom
+
+A browser screenshot showed `BROWSER SIMULATOR` at the top, `Camera offline`,
+a `Camera status unavailable / Camera bridge offline` banner, `Live camera:
+UNKNOWN`, and `Last frame … camera SIMULATED` beside synthetic detections.
+
+### Root cause
+
+`useCameraStatus` opened a WebSocket to `127.0.0.1:8766` in every environment.
+The browser build has no Electron main process, so it starts no Python engine
+and no camera bridge. The hook therefore reported a dead bridge, and the banner
+and pill alert treated that as a hardware failure. The engine, the bridge and
+the desktop app were healthy; the fault was that the browser mode asked for a
+bridge that is intentionally absent there.
+
+### Fix
+
+- `useCameraStatus({ enabled })`; `App.tsx` passes `{ enabled: isElectron }`.
+  With `enabled: false` the hook opens no socket, retries nothing, and reports a
+  `SIMULATED` state with `environment: 'browser'`.
+- `describeLiveCamera` maps browser mode to `SIMULATED` / `Simulator` /
+  “Browser simulator — no hardware camera”. Desktop bridge outages stay
+  `UNKNOWN` and now name `127.0.0.1:8766`.
+- `CameraPermissionBanner` returns nothing in browser mode; `Notch` does not
+  raise the pill alert dot there; `CameraStatusIndicator` uses the simulated dot
+  for `SIMULATED` and the offline dot only for `UNKNOWN`.
+- `packagedSmoke` waits up to 180 s for the portable target, because the portable
+  extracts ~164 MB before the app starts.
+
+### Verification
+
+| Mode | Observed |
+|---|---|
+| Browser (`npm run dev`, Edge headless, CDP) | badge `BROWSER SIMULATOR`; chip `Simulator` (blue dot); `Live camera: SIMULATED`; `Last frame 21:00:04 · camera SIMULATED`; no banner; no pill alert; `synthetic depth coverage 95%`, `depth: SIMULATED` |
+| Desktop packaged, USB webcam | chip `Camera · USB`; `Live camera: CONNECTED`; `Last frame … camera CONNECTED`; no banner |
+| Desktop, camera stopped | chip `No camera`; `Live camera: DISCONNECTED`; banner `No camera detected … Detected camera index: 0`; last frame `camera STALE` |
+| Desktop, camera restarted | chip `Camera · USB`; `Live camera: CONNECTED`; fresh `Last frame 21:02:57 · camera CONNECTED`; banner gone |
+| Packaged smoke | PASS on win-unpacked, installed app and portable |
+
+Tests: `test:camera-diagnostics` 12 passed (was 9); typecheck 0; all other
+frontend suites unchanged and passing; `pytest` 954 + 16 subtests; `unittest`
+391 OK; `compileall` 0; `npm audit` 0; `pip-audit` clean.
+
+No physical OAK-D test was performed or claimed.

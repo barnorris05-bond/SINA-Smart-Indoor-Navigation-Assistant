@@ -95,6 +95,27 @@ end-to-end through the JPEG bridge and detection loop.
 
 ---
 
+## The browser preview shows "Simulator" instead of a camera
+
+This is correct. The browser build (`npm run dev` opened in a browser) has no
+Electron main process, so it starts no Python engine and no camera bridge. It
+runs synthetic scenarios only.
+
+- The top badge reads `BROWSER SIMULATOR`.
+- The camera chip reads `Simulator` and the panel reads `Live camera: SIMULATED`.
+- `Last frame … camera SIMULATED` is the capture-time state of a synthetic frame.
+- There is no camera warning banner, because no hardware is expected.
+
+A browser page cannot drive the Python camera engine. To use a real camera, run
+the desktop app (`npm run electron:dev` or the packaged `SINA.exe`). The desktop
+app starts the engine, connects to the bridge on `127.0.0.1:8766`, and reports
+`CONNECTED` only after frames actually arrive.
+
+If you opened the browser preview while the engine is running, it still shows
+`Simulator`: the browser build deliberately never claims a physical camera.
+
+---
+
 ## HUD shows "Camera offline" (bridge unreachable)
 
 1. The bridge starts with the engine, on `127.0.0.1:8766` by default. Check it:

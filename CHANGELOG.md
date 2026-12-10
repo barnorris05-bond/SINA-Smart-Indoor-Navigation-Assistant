@@ -4,6 +4,27 @@ All notable changes to the Smart Indoor Navigation Assistant (SINA) project will
 
 ---
 
+## Unreleased — Browser simulator camera-state separation (2026-12-09)
+
+### Fixed
+- **Browser preview reported a dead camera bridge** — `useCameraStatus` opened a
+  WebSocket to `127.0.0.1:8766` in every environment, including the browser
+  simulator, which has no engine by design. The panel then showed
+  “Camera offline”, “Camera status unavailable”, “Camera bridge offline” and
+  “Live camera: UNKNOWN” beside synthetic frames. Browser mode now passes
+  `{ enabled: false }` to the hook, reports a distinct `SIMULATED` state
+  (“Simulator”, blue dot), suppresses the hardware banner and the pill alert
+  dot, and opens no socket. Desktop behaviour is unchanged.
+- **Camera diagnostics name the endpoint** — a desktop bridge outage now
+  reports `127.0.0.1:8766` in the banner instead of only “bridge offline”.
+
+### Tests
+- `test:camera-diagnostics` grew from 9 to 12 cases: browser-mode descriptor,
+  desktop-outage descriptor, and source guards that the banner and pill alert
+  stay suppressed in browser mode.
+
+---
+
 ## Unreleased — Final remediation and push readiness (2026-12-09)
 
 ### Fixed

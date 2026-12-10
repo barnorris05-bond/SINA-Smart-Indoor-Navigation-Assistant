@@ -139,6 +139,59 @@ test('the chip and the expanded diagnostics cannot disagree about live status', 
   assert.ok(!chip.includes('frame.camera_status'));
 });
 
+test('the browser simulator reports SIMULATED, never a dead hardware bridge', () => {
+  const browser = {
+    ...bridgeDown,
+    status: 'SIMULATED',
+    environment: 'browser',
+    lastError: null,
+  };
+  const live = describeLiveCamera(browser);
+  assert.equal(live.token, 'SIMULATED');
+  assert.equal(live.live, false);
+  assert.equal(live.label, 'Simulator');
+  assert.match(live.detail, /Browser simulator/);
+});
+
+test('a desktop bridge outage stays UNKNOWN and names the endpoint', () => {
+  const live = describeLiveCamera({ ...bridgeDown, environment: 'desktop' });
+  assert.equal(live.token, 'UNKNOWN');
+  assert.equal(live.detail, 'Camera status stopped updating');
+  assert.match(describeLiveCamera({ ...bridgeDown, lastError: null }).detail, /127\.0\.0\.1:8766/);
+});
+
+test('browser mode suppresses the hardware banner and the pill alert dot', async () => {
+  const banner = await readFile(here('../src/components/CameraPermissionBanner.tsx'), 'utf8');
+  const notch = await readFile(here('../src/components/Notch.tsx'), 'utf8');
+  const hook = await readFile(here('../src/hooks/useCameraStatus.ts'), 'utf8');
+  const app = await readFile(here('../src/App.tsx'), 'utf8');
+
+  assert.ok(/camera\.environment === 'browser'\) return null;/.test(banner));
+  assert.ok(/camera\.environment !== 'browser'/.test(notch));
+  assert.ok(hook.includes('enabled = true'));
+  assert.ok(/if \(!enabled\) \{/.test(hook));
+  assert.ok(/useCameraStatus\(\{ enabled: isElectron \}\)/.test(app));
+
+  // No socket may be created before the disabled guard returns, so browser
+  // mode cannot attempt a connection to 127.0.0.1:8766 at all.
+  const guardAt = hook.indexOf('if (!enabled) {');
+  const socketAt = hook.indexOf('new WebSocket(');
+  assert.ok(guardAt > 0 && socketAt > guardAt, 'socket created before the disabled guard');
+
+  // retry() must return before the reset POST while disabled.
+  const retryAt = hook.indexOf('const retry = useCallback');
+  const guardInRetryAt = hook.indexOf('if (!enabled) return;', retryAt);
+  const fetchAt = hook.indexOf('/camera/reset', retryAt);
+  assert.ok(
+    guardInRetryAt > retryAt && fetchAt > guardInRetryAt,
+    'retry can POST /camera/reset while disabled',
+  );
+
+  // Enabling later (Electron preload ready after a render) must re-run the
+  // effect, so hardware monitoring can never stay off by accident.
+  assert.ok(hook.includes('}, [enabled]);'));
+});
+
 test('the staleness policy is shared with the camera status hook', async () => {
   const hook = await readFile(here('../src/hooks/useCameraStatus.ts'), 'utf8');
   assert.equal(CAMERA_STATUS_STALE_AFTER_MS, 4000);

@@ -40,10 +40,12 @@ export const CameraStatusIndicator: React.FC<CameraStatusIndicatorProps> = ({
   compact = false,
 }) => {
   const live = describeLiveCamera(camera);
-  const offline = !live.live;
-  const dotClass = !offline && live.token !== 'UNKNOWN'
-    ? STATUS_DOT_CLASS[live.token]
-    : 'camera-status-dot--offline';
+  // Only UNKNOWN means "no trustworthy status". The browser simulator reports
+  // SIMULATED on purpose and gets the simulated dot, not the offline one.
+  const offline = live.token === 'UNKNOWN';
+  const dotClass = live.token === 'UNKNOWN'
+    ? 'camera-status-dot--offline'
+    : STATUS_DOT_CLASS[live.token];
 
   // A fallback capture backend (MSMF → DirectShow) stays visible in the
   // tooltip without lengthening the pill.

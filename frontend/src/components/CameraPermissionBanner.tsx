@@ -16,6 +16,7 @@
 
 import React, { useState } from 'react';
 import type { CameraState } from '../types/camera';
+import { CAMERA_BRIDGE_ENDPOINT } from '../services/cameraDiagnostics';
 
 interface CameraPermissionBannerProps {
   camera: CameraState;
@@ -39,7 +40,7 @@ function bannerCopy(camera: CameraState): BannerCopy {
       title: 'Camera status unavailable',
       message:
         hint ??
-        'The SINA engine is not reporting camera status. Live navigation is paused until the engine reconnects.',
+        `The SINA engine is not reporting camera status at ${CAMERA_BRIDGE_ENDPOINT}. Live navigation is paused until the engine reconnects.`,
       retryable: true,
     };
   }
@@ -130,6 +131,9 @@ export const CameraPermissionBanner: React.FC<CameraPermissionBannerProps> = ({
   const [dismissedKey, setDismissedKey] = useState<string | null>(null);
 
   if (dismissedKey === failureKey) return null;
+  // The browser simulator has no engine by design; there is no camera fault to
+  // report and no retry that could fix it.
+  if (camera.environment === 'browser') return null;
   if (camera.bridgeOnline && (camera.status === 'CONNECTED' || camera.status === 'SIMULATED')) {
     return null;
   }

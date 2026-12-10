@@ -38,8 +38,9 @@ export const App: React.FC = () => {
     mode, frame, provenance, alerts, controls, setControl, frameAgeMs,
     isExternalSource, simulatorProfile, setSimulatorProfile,
   } = useBackendTelemetry();
-  // Camera subsystem state reported by the engine's IPC bridge.
-  const { camera, retry: retryCamera } = useCameraStatus();
+  // Camera subsystem state reported by the engine's IPC bridge. The browser
+  // simulator has no engine, so it must not report a dead hardware bridge.
+  const { camera, retry: retryCamera } = useCameraStatus({ enabled: isElectron });
   const decision = frame?.decision ?? null;
   const primaryObstacle = frame?.obstacles?.[0];
   const primaryRegion = primaryObstacle?.region ?? 'CENTER';

@@ -57,6 +57,12 @@ export interface CameraState {
    * never leave "CONNECTED" on screen.
    */
   bridgeOnline: boolean;
+  /**
+   * Where the HUD is running. The browser simulator has no engine process, so
+   * it must not treat a missing bridge as a hardware failure. Absent means
+   * `desktop`, which is what every engine-reported status implies.
+   */
+  environment?: 'desktop' | 'browser';
 }
 
 export interface CameraPermissionState {

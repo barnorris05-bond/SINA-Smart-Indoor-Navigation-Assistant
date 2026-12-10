@@ -34,8 +34,12 @@ export const Notch: React.FC<NotchProps> = ({
   const isIdle = state === 'idle';
   // A collapsed pill has no room for a badge, but a camera that is
   // missing or failing must still be visible at a glance.
+  // The browser simulator has no engine, so a missing bridge is expected there
+  // and must not raise a hardware alert in the collapsed pill.
   const cameraAlert =
-    camera != null && (!camera.bridgeOnline || camera.status === 'ERROR');
+    camera != null &&
+    camera.environment !== 'browser' &&
+    (!camera.bridgeOnline || camera.status === 'ERROR');
   const degraded = provenance === 'STALE' || provenance === 'UNAVAILABLE';
 
   return (

@@ -11,6 +11,9 @@
  *    stale CONNECTED badge on screen.
  *  - Exactly one WebSocket subscription exists per mounted hook: the effect
  *    owns the socket and the retry timer, and cleanup closes both.
+ *  - Display modes without an engine (the browser simulator) pass
+ *    `{ enabled: false }`. The hook then reports a SIMULATOR state and never
+ *    opens a socket, so a missing engine is not misreported as a dead camera.
  */
 
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -77,14 +80,36 @@ function mapRawStatus(raw: Record<string, unknown>): CameraState {
   };
 }
 
+export interface CameraStatusOptions {
+  /**
+   * False in the browser simulator, where no engine or camera bridge exists.
+   * Defaults to true (desktop and packaged app).
+   */
+  enabled?: boolean;
+}
+
+/**
+ * State reported when there is no engine to ask. `SIMULATED` is the honest
+ * answer: the HUD is showing synthetic frames, not a physical camera.
+ */
+const BROWSER_SIMULATOR_STATE: CameraState = {
+  ...DEFAULT_STATE,
+  status: 'SIMULATED',
+  environment: 'browser',
+};
+
 export interface CameraStatusHandle {
   camera: CameraState;
   /** Ask the engine to reset (stop, rediscover, start) the camera. */
   retry: () => void;
 }
 
-export function useCameraStatus(): CameraStatusHandle {
-  const [state, setState] = useState<CameraState>(DEFAULT_STATE);
+export function useCameraStatus(
+  { enabled = true }: CameraStatusOptions = {},
+): CameraStatusHandle {
+  const [state, setState] = useState<CameraState>(
+    enabled ? DEFAULT_STATE : BROWSER_SIMULATOR_STATE,
+  );
   const retryDelay = useRef(RETRY_BASE_MS);
   const wsRef = useRef<WebSocket | null>(null);
   const retryTimer = useRef<number | null>(null);
@@ -94,6 +119,13 @@ export function useCameraStatus(): CameraStatusHandle {
 
   useEffect(() => {
     cancelled.current = false;
+
+    if (!enabled) {
+      setState(BROWSER_SIMULATOR_STATE);
+      return () => {
+        cancelled.current = true;
+      };
+    }
 
     function connect() {
       if (cancelled.current) return;
@@ -165,9 +197,11 @@ export function useCameraStatus(): CameraStatusHandle {
         wsRef.current = null;
       }
     };
-  }, []);
+  }, [enabled]);
 
   const retry = useCallback(() => {
+    // No engine to reset in the browser simulator.
+    if (!enabled) return;
     // The reset runs in the engine; the next status message reports the result.
     fetch(`${CAMERA_HTTP_URL}/camera/reset`, { method: 'POST' }).catch(() => {
       setState((prev) => ({
@@ -176,7 +210,7 @@ export function useCameraStatus(): CameraStatusHandle {
         lastError: 'Camera bridge offline',
       }));
     });
-  }, []);
+  }, [enabled]);
 
   return { camera: state, retry };
 }

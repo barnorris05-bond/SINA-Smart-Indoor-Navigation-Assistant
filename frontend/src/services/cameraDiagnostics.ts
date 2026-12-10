@@ -21,6 +21,9 @@ import type { TelemetryFrame } from '../types/notch';
  */
 export const CAMERA_STATUS_STALE_AFTER_MS = 4000;
 
+/** Loopback address of the engine's camera IPC bridge (fixed by the engine). */
+export const CAMERA_BRIDGE_ENDPOINT = '127.0.0.1:8766';
+
 /**
  * Current camera state. `UNKNOWN` is the honest answer while the bridge is
  * unreachable or has gone quiet; it is never used for a reported state.
@@ -34,7 +37,10 @@ export type CameraStatusToken =
 
 export interface LiveCameraDescriptor {
   token: CameraStatusToken;
-  /** False only for UNKNOWN: no fresh bridge status, so nothing is live. */
+  /**
+   * True when a fresh hardware status backs the token. False for UNKNOWN (no
+   * fresh bridge status) and for the browser simulator (no hardware at all).
+   */
   live: boolean;
   /** Short text for the compact HUD chip. */
   label: string;
@@ -63,7 +69,22 @@ export function describeLiveCamera(
   });
 
   if (!camera) return unknown('Waiting for camera status');
-  if (!camera.bridgeOnline) return unknown(camera.lastError ?? 'Camera bridge offline');
+  if (camera.environment === 'browser') {
+    // The browser build has no engine process and therefore no camera bridge.
+    // That is the intended design, not a hardware fault: report the simulator
+    // explicitly instead of an "offline" camera.
+    return {
+      token: 'SIMULATED',
+      live: false,
+      label: 'Simulator',
+      detail: 'Browser simulator — no hardware camera',
+      fps: null,
+      backendLabel: null,
+    };
+  }
+  if (!camera.bridgeOnline) {
+    return unknown(camera.lastError ?? `Camera bridge offline (${CAMERA_BRIDGE_ENDPOINT})`);
+  }
 
   const backendLabel = CAMERA_BACKEND_LABELS[camera.backend] ?? null;
 
