@@ -4,6 +4,27 @@ All notable changes to the Smart Indoor Navigation Assistant (SINA) project will
 
 ---
 
+## Unreleased — CI runtime maintenance and smoke-test identity check (2026-12-10)
+
+### Fixed
+- **GitHub Actions ran on the retired Node.js 20 runtime** — `actions/checkout@v4`,
+  `actions/setup-python@v5`, `actions/setup-node@v4` and
+  `actions/upload-artifact@v4` still declared `node20`, which the runner
+  force-launches on Node.js 24 with a deprecation warning. Upgraded to
+  `actions/checkout@v7`, `actions/setup-python@v7`, `actions/setup-node@v7`
+  and `actions/upload-artifact@v6`, the stable majors that declare `node24`.
+  Triggers, permissions, the Python 3.10/3.13 matrix, both audit gates, the
+  caching inputs and every test step are unchanged.
+- **Packaged smoke test could drive a foreign application** — the debugging
+  port was derived only from the test process id, so an older SINA build that
+  was already listening on that port answered the CDP requests and the
+  assertions described the wrong app (`SINANotch/0.4.2`, Electron 34.5.8,
+  which failed the packaged-CSP check). The test now takes the first free port
+  and refuses any debug endpoint whose user agent is not
+  `SINANotch/<packaged version>`.
+
+---
+
 ## Unreleased — Browser simulator camera-state separation (2026-12-09)
 
 ### Fixed

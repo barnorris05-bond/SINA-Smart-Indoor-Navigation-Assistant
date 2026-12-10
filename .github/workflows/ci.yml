@@ -17,6 +17,15 @@ concurrency:
   group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
+# JavaScript actions in this file must run on the Node.js 24 runtime. Node 20
+# was removed from GitHub Actions runners on 2026-09-23, so actions whose
+# action.yml still declares `node20` are force-launched on Node 24 and emit a
+# deprecation warning. The versions below are the first stable majors that
+# declare `node24`:
+#   actions/checkout@v7         (node24 since v5)
+#   actions/setup-python@v7     (node24 since v6; v7 is an ESM-only change)
+#   actions/setup-node@v7       (node24 since v5)
+#   actions/upload-artifact@v6  (node24 since v6; v5 still defaulted to node20)
 jobs:
   python:
     runs-on: windows-latest
@@ -28,8 +37,8 @@ jobs:
         # bounds, and both must be green before a release is considered.
         python-version: ["3.10", "3.13"]
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: ${{ matrix.python-version }}
           cache: pip
@@ -52,7 +61,7 @@ jobs:
         run: python -m compileall -q app audio camera config depth evaluation gui navigation simulation utils vision main.py run_sina_notch.py
       - name: Upload pytest report on failure
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: pytest-report-${{ matrix.python-version }}
           path: pytest-${{ matrix.python-version }}.xml
@@ -62,8 +71,8 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 25
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
           node-version: "22.12.0"
           cache: npm

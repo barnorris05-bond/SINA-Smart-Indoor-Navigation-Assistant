@@ -323,3 +323,88 @@ frontend suites unchanged and passing; `pytest` 954 + 16 subtests; `unittest`
 391 OK; `compileall` 0; `npm audit` 0; `pip-audit` clean.
 
 No physical OAK-D test was performed or claimed.
+
+## 22. Third pass — CI runtime maintenance and smoke-test identity (2026-12-10)
+
+### Starting state
+
+Branch `main`, HEAD `304a06d4186a5c111dc34cac10dabe3c4e03fea8`
+(`fix(camera): separate browser simulation from desktop status`), identical to
+`origin/main`. Working tree clean except the pre-existing untracked `.agents/`,
+which was not read, moved, staged or changed.
+
+### Changes in this pass
+
+1. **GitHub Actions Node.js 24 runtime.** Run `48464799048` (commit `304a06d`)
+   reported three deprecation warnings: `actions/checkout@v4`,
+   `actions/setup-python@v5` and `actions/setup-node@v4` still declared
+   `node20`, which GitHub Actions runners force onto Node.js 24 since Node 20
+   was removed on 2026-09-23. `.github/workflows/ci.yml` now uses the stable
+   majors that declare `node24`:
+
+   | Action | Before | After | Node 24 since |
+   |---|---|---|---|
+   | `actions/checkout` | `v4` | `v7` | `v5` |
+   | `actions/setup-python` | `v5` | `v7` | `v6` |
+   | `actions/setup-node` | `v4` | `v7` | `v5` |
+   | `actions/upload-artifact` | `v4` | `v6` | `v6` |
+
+   Nothing else in the workflow changed: the `push`, `pull_request` and
+   `workflow_dispatch` triggers, `permissions: contents: read`, the
+   concurrency group, the Python 3.10/3.13 matrix, the pip and npm cache
+   inputs, both audit gates (`--omit=dev --audit-level=moderate` and
+   `--audit-level=high`), every test command, the compile check and the
+   failure-only artifact upload are as before. No gate was relaxed and no step
+   is allowed to fail. The workflow file parses as YAML with jobs `python` and
+   `frontend` and matrix `3.10`/`3.13`.
+
+2. **Packaged smoke test identity check.** During this pass the win-unpacked
+   smoke test failed the packaged-CSP assertion. The cause was in the test, not
+   the app: the debugging port was derived only from the test process id
+   (`42000 + pid % 10000`), so an older SINA 0.4.2 build already listening on
+   that port answered the CDP requests first. The reported user agent was
+   `SINANotch/0.4.2 … Electron/34.5.8`, not this build. The test now:
+
+   - picks the first free loopback port instead of assuming its own;
+   - reads `/json/version` and refuses to continue when the user agent is not
+     `SINANotch/<version from frontend/package.json>`;
+   - still fails immediately when the spawned app exits early.
+
+   No assertion was weakened. The app.asar of the same win-unpacked build was
+   confirmed to be the current source: `dist/index.html`
+   (`014e87de…e5b2`), `dist-electron/main.js` (`b2b6b51d…6e9b`) and
+   `dist/assets/index-DZ9cXod5.js` (`88cee4ed…5f6a`) are byte-identical to a
+   fresh `npm run build`.
+
+### Verification in this pass
+
+| Check | Result |
+|---|---|
+| Python 3.13 `pytest` | 954 passed, 16 subtests passed |
+| Python 3.13 `unittest discover` | 391 tests OK |
+| Python 3.13 `compileall` | exit 0 |
+| Python 3.10 `pytest` | 954 passed, 16 subtests passed |
+| Python 3.10 `unittest discover` | 391 tests OK |
+| Python 3.10 `compileall` | exit 0 |
+| `npm run typecheck` | exit 0 |
+| `test:geometry` / `security` / `simulator` / `telemetry-state` / `backend-api` | 9 / 5 / 4 / 3 / 3 passed, 0 failed |
+| `test:camera-diagnostics` | 12 passed, 0 failed |
+| `test:packaging-policy` | 4 passed, 0 failed |
+| `npm run build` | exit 0; renderer bundle `88cee4ed…5f6a` |
+| `npm audit` / `--omit=dev` / `--audit-level=high` | 0 vulnerabilities each |
+| Packaged smoke, `release/development/win-unpacked` | PASS — preload API, CSP enforced, navigation blocked, telemetry port 18922 allowed, engine healthy, telemetry stream, restart, shutdown, user data |
+| Packaged smoke, portable `SINA 0.4.4-dev.1.exe` | PASS — same checks on telemetry port 18923 |
+| Browser simulator (`vite` 5173, headless Edge, CDP `Network.webSocketCreated`) | only `ws://localhost:5173/?token=…`; no `127.0.0.1:8766` socket; `body.is-web`; camera chip `Simulator`; `SIMULATOR` text present; no camera banner |
+| Process cleanup | no `SINA.exe` or engine `python.exe` left; test ports released |
+
+Artifact hashes are unchanged and still match section 18:
+installer `9d0f574b…e4bfe6` (180 628 711 B), portable `e7e3cd1a…0e72b31`
+(164 374 162 B), blockmap `7e551bf9…338b5`. No rebuild was needed.
+
+### Not run in this pass
+
+The physical-webcam desktop acceptance, the silent NSIS install/uninstall and
+the installed-target smoke test were performed in the previous pass at this
+same commit and same artifacts; they were not repeated, because no application
+source changed in this pass. Physical OAK-D, USB 3.x, stereo depth accuracy,
+code signing and a clean-machine install remain untested and are not claimed.

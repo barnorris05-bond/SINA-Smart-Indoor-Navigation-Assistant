@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
+import net from 'node:net';
 import path from 'node:path';
 
 const [executable, localAppData, requestedTelemetryPort] = process.argv.slice(2);
@@ -27,7 +28,29 @@ if (!fs.existsSync(configPath)) {
   }, null, 2));
 }
 
-const debugPort = 42000 + (process.pid % 10000);
+// A fixed port derived from this process's pid collided once with an older
+// SINA build that was still running and listening on the same port. The smoke
+// test then drove that foreign instance, so its assertions described the wrong
+// app. Take the first free port and verify the debug owner below.
+async function findFreeDebugPort(start) {
+  for (let port = start; port < start + 200; port += 1) {
+    const free = await new Promise((resolve) => {
+      const server = net.createServer();
+      server.once('error', () => resolve(false));
+      server.once('listening', () => server.close(() => resolve(true)));
+      server.listen(port, '127.0.0.1');
+    });
+    if (free) return port;
+  }
+  throw new Error(`No free remote-debugging port near ${start}`);
+}
+
+const appVersion = JSON.parse(
+  fs.readFileSync(path.join(import.meta.dirname, '..', 'package.json'), 'utf8')
+).version;
+// Electron's default user agent embeds `<app name>/<app version>`.
+const expectedAgent = `SINANotch/${appVersion}`;
+const debugPort = await findFreeDebugPort(42000 + (process.pid % 10000));
 const appProcess = spawn(executable, [
   `--remote-debugging-port=${debugPort}`,
   '--remote-debugging-address=127.0.0.1',
@@ -74,13 +97,30 @@ async function waitForDebugTarget() {
   const until = Date.now() + 180000;
   let lastError;
   while (Date.now() < until) {
+    let versionInfo = null;
     try {
-      const response = await fetch(`http://127.0.0.1:${debugPort}/json/list`);
-      const targets = await response.json();
-      const page = targets.find((target) => target.type === 'page' && target.url.startsWith('file://'));
-      if (page) return page;
+      versionInfo = await (await fetch(`http://127.0.0.1:${debugPort}/json/version`)).json();
     } catch (error) {
       lastError = error;
+    }
+    if (versionInfo) {
+      // Never test whatever happens to answer on the port: it must be the app
+      // this process just spawned, at the version packaged from this source.
+      const agent = versionInfo['User-Agent'] || '';
+      if (!agent.includes(expectedAgent)) {
+        throw new Error(
+          `Debug port ${debugPort} is served by a different app (${agent || 'no user agent'}), ` +
+            `expected ${expectedAgent}; refusing to test a foreign instance`
+        );
+      }
+      try {
+        const response = await fetch(`http://127.0.0.1:${debugPort}/json/list`);
+        const targets = await response.json();
+        const page = targets.find((target) => target.type === 'page' && target.url.startsWith('file://'));
+        if (page) return page;
+      } catch (error) {
+        lastError = error;
+      }
     }
     if (appProcess.exitCode !== null) {
       throw new Error(`SINA exited before renderer startup (exit ${appProcess.exitCode})`);
