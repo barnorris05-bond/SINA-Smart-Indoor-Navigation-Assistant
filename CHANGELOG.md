@@ -4,6 +4,62 @@ All notable changes to the Smart Indoor Navigation Assistant (SINA) project will
 
 ---
 
+## Unreleased — Liquid Glass UI integration (2026-12-12)
+
+### Added
+- **Official Liquid Glass UI components** — the `liquid-glass` registry block
+  (from `liquidglass.onemorethink.dev`) is installed into
+  `frontend/src/components/liquid-glass/` with the shadcn CLI, together with
+  `@ui-sdk/core` and `@ui-sdk/react` `0.1.0-beta.13`.
+- **Tailwind CSS v4** — `tailwindcss` and `@tailwindcss/vite` `4.3.5`, wired
+  through the Vite plugin and the new single stylesheet entry
+  `frontend/src/styles/app.css`. No preflight takeover: the layer order is
+  `theme, base, sina, components, utilities`, so SINA's 1,700 lines of HUD CSS
+  keep their precedence and Tailwind utilities can style the glass components.
+- **`frontend/components.json`** — shadcn configuration that keeps the existing
+  `@/*` → `src/*` alias and component layout.
+- **`docs/LIQUID_GLASS_UI_INTEGRATION.md`** — install, layer contract,
+  transparency and WebGL rules, accessibility, performance, rollback.
+- **`frontend/test/liquidGlass.test.mjs`** (`npm run test:liquid-glass`) — guards
+  the installed files, the exports SINA imports, the cascade-layer order, the
+  Electron transparency invariants, the explicit dark material, and the absence
+  of Electron/Node imports in the glass components.
+
+### Changed
+- **HUD controls use the official glass components** — `GlassTabs` for the
+  depth-provider switch, `GlassButton` for camera `Retry`, the `Help` link and
+  `Restart Engine`, `GlassCard` for the spoken-alert feed. Click handlers,
+  keyboard behaviour, accessible names and camera/telemetry state are
+  unchanged. The notch capsule, decision pills and diagnostics keep their SINA
+  styling.
+- **Explicit dark material** — `<html class="dark">` and a `dark` custom
+  variant, so the official components render their dark glass in both the
+  desktop HUD and the browser simulator instead of following the OS theme.
+
+### Fixed
+- **Glass buttons had no keyboard focus indicator** — once the WebGL glass
+  draws, the engine sets `[data-glass-ready]` and removes the host's
+  `box-shadow`, which also removed the component's `focus-visible:ring-*`. The
+  `Restart Engine` button was focusable but invisible to a keyboard user.
+  `app.css` now draws a 2 px outline on `[data-glass-host]:focus-visible`, and
+  the contract test fails if that rule is removed.
+- **HUD blur disappeared in the production build** — the CSS minifier keeps
+  only the last declaration of a prefixed/standard alias pair. With
+  `backdrop-filter` written before `-webkit-backdrop-filter`, the built
+  stylesheet kept only the prefixed property and Chromium reported
+  `backdrop-filter: none` on `.notch-island-shell` (the previous packaged build
+  reported `blur(24px) saturate(1.9)`). The prefixed declaration now comes
+  first in the three affected rules, and the contract test fails if the order
+  is reversed again.
+
+### Not changed
+- Electron window transparency, geometry, click-through and CSP; camera and
+  telemetry services; Python engine; packaging targets. No SINA style rule was
+  changed; `notch.css` only has the `backdrop-filter` declaration order fixed
+  (see above).
+
+---
+
 ## Unreleased — CI runtime maintenance and smoke-test identity check (2026-12-10)
 
 ### Fixed

@@ -75,8 +75,10 @@ body.is-electron [role="button"] {
   position: relative;
   width: 100%;
   background: var(--bg-notch-idle);
-  backdrop-filter: var(--surface-blur);
+  /* Prefixed first: the CSS minifier keeps the last of an alias pair, and
+     Chromium needs the unprefixed property to apply the blur. */
   -webkit-backdrop-filter: var(--surface-blur);
+  backdrop-filter: var(--surface-blur);
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-pill);
   box-shadow: var(--shadow-island);
@@ -1117,8 +1119,8 @@ body.is-electron [role="button"] {
   padding: 8px 14px;
   border-radius: 999px;
   background: rgba(18, 20, 25, 0.72);
-  backdrop-filter: blur(24px) saturate(190%);
   -webkit-backdrop-filter: blur(24px) saturate(190%);
+  backdrop-filter: blur(24px) saturate(190%);
   border: 1px solid var(--border-subtle);
   box-shadow: 0 8px 24px -4px rgba(0, 0, 0, 0.45);
 }
@@ -1238,8 +1240,8 @@ body.is-electron [role="button"] {
   padding: 16px 18px;
   border-radius: 20px;
   background: rgba(16, 18, 22, 0.65);
-  backdrop-filter: blur(24px) saturate(180%);
   -webkit-backdrop-filter: blur(24px) saturate(180%);
+  backdrop-filter: blur(24px) saturate(180%);
   border: 1px solid var(--border-subtle);
   box-shadow: 0 12px 32px -8px rgba(0, 0, 0, 0.5);
 }

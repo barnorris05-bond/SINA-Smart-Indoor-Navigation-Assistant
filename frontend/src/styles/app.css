@@ -1,0 +1,54 @@
+/*
+ * app.css — the single stylesheet entry point of the renderer.
+ *
+ * SINA's hand-written HUD styles live in a `sina` cascade layer so the Liquid
+ * Glass components (which are styled with Tailwind v4 utilities) can override
+ * their own properties without SINA's global reset or component classes
+ * winning by accident. Layer order, weakest first:
+ *
+ *   theme      Tailwind design tokens (CSS variables only)
+ *   base       reserved: SINA's own reset in notch.css is unlayered inside `sina`
+ *   sina       SINA tokens, notch layout, HUD components
+ *   utilities  Tailwind utility classes used by components/liquid-glass
+ *
+ * Tailwind v4's preflight is imported into `base`, so it sits under SINA's own
+ * stylesheet: it normalises bare <button>/<input> elements (the official glass
+ * components expect that) without overriding any SINA rule. Preflight sets no
+ * background on html/body, so the transparent Electron HUD stays transparent.
+ */
+@layer theme, base, sina, components, utilities;
+
+@import 'tailwindcss/theme.css' layer(theme);
+@import 'tailwindcss/preflight.css' layer(base);
+@import 'tailwindcss/utilities.css' layer(utilities);
+
+/* SINA is a dark HUD in every mode, so the official components must use their
+ * dark material. Tailwind v4 defaults `dark:` to the OS media query; this maps it
+ * to the explicit `dark` class on <html> instead. */
+@custom-variant dark (&:where(.dark, .dark *));
+
+/* SINA's HUD was laid out with the browser default line-height. Preflight sets
+ * 1.5 on <html>; keep the original value so no text block changes height. */
+@layer base {
+  html {
+    line-height: normal;
+  }
+}
+
+@import './notch.css' layer(sina);
+@import './sina.css' layer(sina);
+
+/* Components are written with Tailwind utilities; scan them explicitly. */
+@source "../components/liquid-glass";
+@source "../";
+
+/* The glass engine sets `[data-glass-ready]` on a host and drops its box-shadow
+ * (the canvas draws the surface). That also removes the component's Tailwind
+ * `focus-visible:ring-*`, so a keyboard user would see no focus. Draw the focus
+ * indicator with outline instead: the reset does not touch it, and Chromium
+ * follows the host's rounded corners. Unlayered on purpose, so the utility
+ * layer's `outline-none` cannot win. */
+[data-glass-host]:focus-visible {
+  outline: 2px solid #3291ff;
+  outline-offset: 2px;
+}

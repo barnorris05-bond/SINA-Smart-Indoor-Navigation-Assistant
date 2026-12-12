@@ -8,6 +8,7 @@ import { ContextSelection } from './ContextSelection';
 import { DecisionPill, ProvenanceBadge } from './StateIndicator';
 import { CameraStatusIndicator } from './CameraStatusIndicator';
 import { CameraPermissionBanner } from './CameraPermissionBanner';
+import { GlassCard } from './liquid-glass';
 import type { CameraState } from '../types/camera';
 import { describeLastFrameCamera, describeLiveCamera } from '../services/cameraDiagnostics';
 
@@ -197,19 +198,21 @@ export const ExpandedPanel: React.FC<Props> = ({
         )}
       </div>
 
-      <div className="sina-alerts" aria-live="polite">
-        <div className="sina-section-label">Spoken alerts</div>
-        {alerts.length === 0 ? (
-          <div className="sina-empty">{controls.audio_muted ? 'Audio muted' : 'No alerts yet'}</div>
-        ) : (
-          alerts.slice(0, 4).map((a) => (
-            <div key={a.id} className={`sina-alert-row dec-${a.decision}`}>
-              <span className="sina-alert-time">{fmtTime(a.ts)}</span>
-              <span>{a.text}</span>
-            </div>
-          ))
-        )}
-      </div>
+      <GlassCard className="rounded-[16px] p-3" tint={0.35} blur={4}>
+        <div className="sina-alerts" aria-live="polite">
+          <div className="sina-section-label">Spoken alerts</div>
+          {alerts.length === 0 ? (
+            <div className="sina-empty">{controls.audio_muted ? 'Audio muted' : 'No alerts yet'}</div>
+          ) : (
+            alerts.slice(0, 4).map((a) => (
+              <div key={a.id} className={`sina-alert-row dec-${a.decision}`}>
+                <span className="sina-alert-time">{fmtTime(a.ts)}</span>
+                <span>{a.text}</span>
+              </div>
+            ))
+          )}
+        </div>
+      </GlassCard>
 
       <ContextSelection controls={controls} onChange={onControlChange} live={live} isExternalSource={isExternalSource} sourceLabel={sourceLabel} />
     </div>

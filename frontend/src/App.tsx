@@ -28,8 +28,7 @@ import {
   Layers,
   Terminal,
 } from 'lucide-react';
-import './styles/notch.css';
-import './styles/sina.css';
+import './styles/app.css';
 
 export const App: React.FC = () => {
   const isElectron = typeof window !== 'undefined' && !!window.electronAPI;

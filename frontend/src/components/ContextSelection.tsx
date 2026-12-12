@@ -1,6 +1,7 @@
 import React from 'react';
 import { SCENARIOS, type Controls, type DepthProvider, type Scenario } from '../types/notch';
 import { Volume2, VolumeX } from 'lucide-react';
+import { GlassTabs } from './liquid-glass';
 
 interface Props {
   controls: Controls;
@@ -12,6 +13,16 @@ interface Props {
 
 const pretty = (s: string) => s.replace(/_/g, ' ');
 const PROVIDERS: DepthProvider[] = ['mock', 'monocular', 'oak'];
+const PROVIDER_OPTIONS = PROVIDERS.map((provider) => ({
+  value: provider,
+  label: `depth: ${provider}`,
+  'aria-label':
+    provider === 'oak'
+      ? 'OAK-D stereo depth'
+      : provider === 'monocular'
+        ? 'Monocular metric depth'
+        : 'Mock synthetic depth',
+}));
 
 export const ContextSelection: React.FC<Props> = ({ controls, onChange, live, isExternalSource, sourceLabel }) => (
   <div className="sina-context">
@@ -32,19 +43,19 @@ export const ContextSelection: React.FC<Props> = ({ controls, onChange, live, is
       </div>
     )}
     <div className="sina-context-row">
-      <div className="mode-segmented-bar" style={{ flex: 1 }}>
-        {PROVIDERS.map((p) => (
-          <button
-            key={p}
-            disabled={isExternalSource}
-            style={isExternalSource ? { opacity: 0.4, cursor: 'not-allowed' } : undefined}
-            className={`mode-tab ${controls.depth_provider === p ? 'active' : ''}`}
-            onClick={() => !isExternalSource && onChange({ depth_provider: p })}
-            title={p === 'oak' ? 'OAK-D stereo depth' : p === 'monocular' ? 'Monocular metric depth' : 'Mock synthetic depth'}
-          >
-            <span>depth: {p}</span>
-          </button>
-        ))}
+      <div style={{ flex: 1, minWidth: 0 }}>
+        {isExternalSource ? (
+          <span className="sina-external-label">depth: {controls.depth_provider}</span>
+        ) : (
+          <GlassTabs<DepthProvider>
+            options={PROVIDER_OPTIONS}
+            value={controls.depth_provider}
+            onValueChange={(provider) => onChange({ depth_provider: provider })}
+            aria-label="Depth provider"
+            size="sm"
+            className="w-full justify-center"
+          />
+        )}
       </div>
       <button
         className={`micro-pill-btn ${controls.audio_muted ? 'sina-muted' : ''}`}

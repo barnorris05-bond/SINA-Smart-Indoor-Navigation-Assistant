@@ -17,6 +17,7 @@
 import React, { useState } from 'react';
 import type { CameraState } from '../types/camera';
 import { CAMERA_BRIDGE_ENDPOINT } from '../services/cameraDiagnostics';
+import { GlassButton } from './liquid-glass';
 
 interface CameraPermissionBannerProps {
   camera: CameraState;
@@ -190,22 +191,28 @@ export const CameraPermissionBanner: React.FC<CameraPermissionBannerProps> = ({
           </button>
         )}
         {copy.retryable && onRetry && (
-          <button
-            className="camera-permission-banner__btn camera-permission-banner__btn--primary"
+          <GlassButton
+            size="sm"
+            material="tinted"
+            className="bg-[#1e3a5f] text-[#FFFDF9]"
+            pull={false}
             onClick={onRetry}
             type="button"
           >
             Retry
-          </button>
+          </GlassButton>
         )}
-        <a
-          className="camera-permission-banner__btn camera-permission-banner__btn--secondary"
-          href={TROUBLESHOOT_URL}
-          target="_blank"
-          rel="noopener noreferrer"
+        <GlassButton
+          size="sm"
+          material="tinted"
+          pull={false}
+          className="bg-[#33302c] text-[#FFFDF9]"
+          asChild
         >
-          Help
-        </a>
+          <a href={TROUBLESHOOT_URL} target="_blank" rel="noopener noreferrer">
+            Help
+          </a>
+        </GlassButton>
         <button
           className="camera-permission-banner__btn camera-permission-banner__btn--dismiss"
           onClick={() => setDismissedKey(failureKey)}

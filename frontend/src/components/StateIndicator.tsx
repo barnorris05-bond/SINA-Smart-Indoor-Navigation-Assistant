@@ -1,6 +1,7 @@
 import React from 'react';
 import type { Decision, EngineStatus, NotchDiagnostics, Provenance } from '../types/notch';
 import { ChevronDown, ChevronUp, Info, RefreshCw } from 'lucide-react';
+import { GlassButton } from './liquid-glass';
 
 export const DECISION_LABEL: Record<Decision, string> = {
   CONTINUE: 'Continue',
@@ -113,15 +114,17 @@ export const StateIndicator: React.FC<DiagnosticsBarProps> = ({
         {typeof window !== 'undefined' && !!window.electronAPI && (
           <div style={{ marginTop: '8px', display: 'flex', flexDirection: 'column', gap: '6px' }}>
             {onRestartEngine && (
-              <button
-                className="micro-pill-btn"
-                style={{ width: '100%', justifyContent: 'center', gap: '6px' }}
+              <GlassButton
+                size="sm"
+                className="w-full"
+                icon={<RefreshCw />}
+                iconPosition="start"
+                pull={false}
                 onClick={onRestartEngine}
                 title="Restart Python Perception Engine"
               >
-                <RefreshCw className="w-3 h-3" />
-                <span>Restart Engine</span>
-              </button>
+                Restart Engine
+              </GlassButton>
             )}
             <div style={{ display: 'flex', gap: '6px' }}>
               <button

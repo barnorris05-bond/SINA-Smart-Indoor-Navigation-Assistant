@@ -26,7 +26,8 @@
     "test:packaged-smoke": "node test/packagedSmoke.mjs",
     "prepare:runtime": "powershell -NoProfile -ExecutionPolicy Bypass -File ../scripts/prepare-runtime.ps1",
     "package": "npm run prepare:runtime && npm run build && electron-builder --dir",
-    "dist": "npm run prepare:runtime && npm run build && electron-builder --win --publish never"
+    "dist": "npm run prepare:runtime && npm run build && electron-builder --win --publish never",
+    "test:liquid-glass": "node --test test/liquidGlass.test.mjs"
   },
   "build": {
     "appId": "com.sina.notch",
@@ -108,6 +109,7 @@
     "minimatch@^9.0.3": "11.0.10"
   },
   "devDependencies": {
+    "@tailwindcss/vite": "^4.3.5",
     "@types/node": "^22.13.0",
     "@types/react": "^19.0.0",
     "@types/react-dom": "^19.0.0",
@@ -118,7 +120,12 @@
     "lucide-react": "^1.85.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
+    "tailwindcss": "^4.3.5",
     "typescript": "^5.7.3",
     "vite": "^6.1.0"
+  },
+  "dependencies": {
+    "@ui-sdk/core": "^0.1.0-beta.13",
+    "@ui-sdk/react": "^0.1.0-beta.13"
   }
 }
